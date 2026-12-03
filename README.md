@@ -4,7 +4,8 @@
 
 ## 功能
 
-- **连接**：服务器、端口、路径（WebSocket）、客户端 ID、用户名、密码、接收主题、发送主题、QoS、retain 全可配；保存后持续保持连接并自动重连。
+- **多台 MQTT 服务器**：可添加任意多台 broker（最多 20 台），每台可独立配置地址、端口、路径（WebSocket）、账号密码、客户端 ID、接收主题、发送主题、QoS、retain、自动发现、离线判定；后端为每台各保持一条长连接、各自订阅，互不影响，改一台只重连那一台。
+- **设备归属**：每台设备绑定一台服务器，从该 broker 收状态、往该 broker 发指令；不同服务器上出现同名主题时会成为两台独立设备。旧的单服务器配置在启动时自动迁移为「服务器 1」。
 - **设备列表**：左侧设备名（在线绿色 / 离线红色），中间执行状态（已打开 / 已关闭），右侧「开 / 关」两个按钮。
 - **执行记录**：长按设备名进入，按天展示什么时间打开、什么时间关闭、持续多久、来源（手机端 / 设备上报 / 自动化）；顶部「关闭」返回列表；仅保留 30 天。
 - **自动化**：
@@ -12,7 +13,7 @@
   - 倒计时：保存后 N 秒/分钟/小时执行，可循环；
   - 设备状态：当某设备变为打开/关闭时，执行另一个设备的开关，可设延迟。
   - 支持启用/停用、立即执行、编辑、删除。
-- **我的**：连接设置、设备管理（增删改）、自动化管理（增删改）、关于（版本、运行信息、检查更新）。
+- **我的**：MQTT 服务器（多台增删改）、设备管理（增删改）、自动化管理（增删改）、关于（版本、运行信息、检查更新）。
 
 ## 快速开始
 
@@ -37,7 +38,7 @@ DATA_DIR=./data PORT=8080 node server/index.js
 
 ## 设备接入约定
 
-默认按「每个设备一个状态主题 + 一个指令主题」建模：
+默认按「每台服务器 + 每个设备一个状态主题、一个指令主题」建模：
 
 ```
 状态上报（设备 → 平台）：doubao-home/<key>/state        payload: ON / OFF，或 {"state":"on"}、{"power":"off"}
@@ -51,7 +52,7 @@ DATA_DIR=./data PORT=8080 node server/index.js
 
 ## 数据
 
-- 设备、自动化、连接配置：`/data/state.json`
+- 服务器、设备、自动化：`/data/state.json`（`brokers[]` + 设备上的 `brokerId`）
 - 执行记录：`/data/history/<deviceId>.jsonl`，每行一条 JSON `{t, s, src, note, p}`，每天自动清理超过 30 天的记录。
 - 挂载 `./data:/data` 即可持久化，升级不丢数据；宿主机上这个目录的属主需是容器内的 `app`（uid 100 / gid 101）。
 
@@ -59,11 +60,13 @@ DATA_DIR=./data PORT=8080 node server/index.js
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/bootstrap` | 配置、设备、自动化、连接状态 |
-| PUT | `/api/config` | 保存连接配置并重连 |
+| GET | `/api/bootstrap` | 服务器列表、设备、自动化、连接状态 |
+| GET/POST/PUT/DELETE | `/api/brokers[/:id]` | MQTT 服务器增删改查（改一台只重连那一台） |
+| POST | `/api/brokers/:id/reconnect` | 单独重连某台服务器 |
+| PUT | `/api/config` | 旧接口保留，等价于修改第一台服务器 |
 | POST | `/api/mqtt/reconnect` | 手动重连 |
 | GET/POST/PUT/DELETE | `/api/devices[/:id]` | 设备增删改查 |
-| POST | `/api/devices/:id/command` | `{"command":"on"\|"off"\|"toggle"}` |
+| POST | `/api/devices/:id/command` | `{"command":"on"|"off"|"toggle"}` |
 | GET | `/api/devices/:id/history?days=30` | 执行记录 |
 | GET/POST/PUT/DELETE | `/api/automations[/:id]` | 自动化增删改查 |
 | POST | `/api/automations/:id/toggle` | 启用/停用 |
@@ -75,7 +78,7 @@ DATA_DIR=./data PORT=8080 node server/index.js
 
 ## 构建与 OTA
 
-- `.github/workflows/build.yml`：推送到 `main` 或打 `v*` 标签时，用 buildx 构建 `linux/amd64` + `linux/arm64` 镜像并推送到 `ghcr.io/<owner>/mqtt-smart-home`；打标签时自动创建 Release。
+- `.github/workflows/build.yml`：推送到 `main` 或打 `v*` 标签时，用 buildx 构建 `linux/amd64` 镜像并推送到 `ghcr.io/<owner>/mqtt-smart-home`；打标签时自动创建 Release（供「检查更新」比对版本）。
 - 服务器 compose 中带 `watchtower` 服务，只监控带 `com.centurylinklabs.watchtower.enable=true` 标签的容器，每 5 分钟检查 `:latest`，有新镜像自动拉取并重启，即 OTA。
 - 「我的 → 关于 → 检查更新」优先比对 GitHub Release 的最新版本号；仓库还没有 Release 时，退化为比对 `main` 最新提交与镜像构建时的提交（`BUILD_REVISION`）。
 - 想走正式版本流程：`git tag v1.0.1 && git push origin v1.0.1`，工作流会自动构建并创建 Release。
