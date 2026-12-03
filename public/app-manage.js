@@ -38,10 +38,15 @@ function renderDeviceManageList(view) {
       const d = S.devices.find((x) => x.id === id);
       if (!confirm(`确定删除设备「${d ? d.name : ''}」？其执行记录和关联自动化会一并删除。`)) return;
       try {
+        const owned = d && (S.brokers || []).find((x) => x.id === d.brokerId);
         await api(`/api/devices/${id}`, { method: 'DELETE' });
-        await refreshDevices();
+        if (owned && (owned.deviceCount || 0) <= 1 && (S.brokers || []).length > 1) {
+          try {
+            await api(`/api/brokers/${owned.id}`, { method: 'DELETE' });
+          } catch (_) {}
+        }
+        await refreshAll();
         renderDeviceManageList(view);
-        renderDevices();
         toast('已删除');
       } catch (e) {
         toast(e.message);
@@ -119,41 +124,65 @@ async function openDeviceForm(id, onSaved) {
     });
   });
   view.el.querySelector('[data-act="right"]').onclick = async () => {
-    const payload = {
-      name: $('#fName').value.trim(),
-      stateTopic: $('#fState').value.trim(),
-      cmdTopic: $('#fCmd').value.trim(),
-      onPayload: $('#fOn').value,
-      offPayload: $('#fOff').value,
-      stateField: $('#fField').value.trim(),
-      onValue: $('#fOnVal').value.trim() || 'on',
-      offValue: $('#fOffVal').value.trim() || 'off',
-      server: {
-        protocol,
-        host: $('#fHost').value.trim(),
-        port: Number($('#fPort').value) || 1883,
-        path: $('#fPath').value.trim() || '/mqtt',
-        clientId: $('#fClientId').value.trim(),
-        username: $('#fUser').value.trim(),
-        password: $('#fPass').value,
-        offlineTimeoutSec: Number($('#fOffline').value) || 180,
-        qos: 0,
-        retain: false,
-        autoDiscover: false,
-        enabled: true,
-      },
+    const name = $('#fName').value.trim();
+    const stateTopic = $('#fState').value.trim();
+    const host = $('#fHost').value.trim();
+    if (!name) return toast('请填写设备名称');
+    if (!stateTopic) return toast('请填写状态主题');
+    if (!host) return toast('请填写 MQTT 服务器地址');
+    const brokerPayload = {
+      name: name + ' 的服务器',
+      protocol,
+      host,
+      port: Number($('#fPort').value) || 1883,
+      path: $('#fPath').value.trim() || '/mqtt',
+      clientId: $('#fClientId').value.trim(),
+      username: $('#fUser').value.trim(),
+      password: $('#fPass').value,
+      subscribeTopic: stateTopic,
+      publishTopic: '',
+      qos: 0,
+      retain: false,
+      autoDiscover: false,
+      offlineTimeoutSec: Number($('#fOffline').value) || 180,
+      enabled: true,
     };
-    if (!payload.name) return toast('请填写设备名称');
-    if (!payload.stateTopic) return toast('请填写状态主题');
-    if (!payload.server.host) return toast('请填写 MQTT 服务器地址');
+    let brokerId = (dev && dev.brokerId) || '';
+    let createdId = '';
     try {
-      if (id) await api(`/api/devices/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
-      else await api('/api/devices', { method: 'POST', body: JSON.stringify(payload) });
+      // 一台设备一条专属连接；旧数据里多台设备共用一台服务器时，改其中一台就给它拆出来
+      const owned = brokerId && (S.brokers || []).find((b) => b.id === brokerId);
+      if (owned && (owned.deviceCount || 0) <= 1) {
+        await api(`/api/brokers/${brokerId}`, { method: 'PUT', body: JSON.stringify(brokerPayload) });
+      } else {
+        const rb = await api('/api/brokers', { method: 'POST', body: JSON.stringify(brokerPayload) });
+        brokerId = rb.broker.id;
+        createdId = brokerId;
+      }
+      const devPayload = {
+        brokerId,
+        name,
+        stateTopic,
+        cmdTopic: $('#fCmd').value.trim(),
+        onPayload: $('#fOn').value,
+        offPayload: $('#fOff').value,
+        stateField: $('#fField').value.trim(),
+        onValue: $('#fOnVal').value.trim() || 'on',
+        offValue: $('#fOffVal').value.trim() || 'off',
+      };
+      if (id) await api(`/api/devices/${id}`, { method: 'PUT', body: JSON.stringify(devPayload) });
+      else await api('/api/devices', { method: 'POST', body: JSON.stringify(devPayload) });
       await refreshAll();
-      toast('已保存，正在连接这台服务器');
+      toast(id ? '已保存，正在连接这台服务器' : '已添加，正在连接服务器');
       view.close();
       if (onSaved) onSaved();
     } catch (e) {
+      // 建服务器成功但建设备失败时，回收刚建的连接，避免留下空服务器
+      if (createdId) {
+        try {
+          await api(`/api/brokers/${createdId}`, { method: 'DELETE' });
+        } catch (_) {}
+      }
       toast(e.message);
     }
   };
