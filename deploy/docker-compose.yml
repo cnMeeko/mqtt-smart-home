@@ -1,0 +1,47 @@
+services:
+  mqtt-home:
+    image: ghcr.io/cnmeeko/mqtt-smart-home:latest
+    container_name: mqtt-home
+    restart: unless-stopped
+    ports:
+      - "8899:8080"
+    environment:
+      TZ: Asia/Shanghai
+      DATA_DIR: /data
+      ACCESS_PASSWORD: ${ACCESS_PASSWORD:-home2026}
+      UPDATE_REPO: cnMeeko/mqtt-smart-home
+      IMAGE_NAME: ghcr.io/cnmeeko/mqtt-smart-home:latest
+    volumes:
+      - ./data:/data
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/auth"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # OTA：只监控带 label 的容器，镜像更新后自动拉取并重启
+  watchtower:
+    image: containrrr/watchtower:latest
+    container_name: watchtower-mqtt-home
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      TZ: Asia/Shanghai
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_ROLLING_RESTART: "false"
+      WATCHTOWER_POLL_INTERVAL: "300"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
