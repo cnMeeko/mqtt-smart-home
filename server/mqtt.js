@@ -38,7 +38,7 @@ class MqttService {
     this.store = store;
     this.bus = bus;
     this.client = null;
-    this.status = 'idle';
+    this.status = 'idle'; // idle | connecting | connected | disconnected | error
     this.error = '';
     this.since = Date.now();
     this.msgCount = 0;
@@ -139,9 +139,16 @@ class MqttService {
 
   handleMessage(topic, payloadStr) {
     const cfg = this.store.config;
+    // 忽略自己下发的指令回显（订阅范围通常覆盖了指令主题）
+    const isCmdTopic = this.store.devices.some((d) => d.cmdTopic && d.cmdTopic === topic);
+    if (isCmdTopic) return;
     let dev = this.store.findDeviceByTopic(topic);
     if (!dev) {
       if (!cfg.autoDiscover) return;
+      // 指令类主题不参与自动发现（set / cmd / command 等）
+      const lastSeg = (topic.split('/').filter(Boolean).pop() || '').toLowerCase();
+      if (['set', 'cmd', 'command', 'write', 'sub', 'get'].includes(lastSeg)) return;
+      // 只有能解析出开/关状态的主题才自动建设备，避免把无关主题（心跳、日志）建成设备
       const preview = parseState(payloadStr, { onValue: 'on', offValue: 'off' });
       if (!preview) return;
       dev = this.store.createAutoDevice(topic);
