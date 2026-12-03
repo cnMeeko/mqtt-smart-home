@@ -87,9 +87,14 @@ app.get('/api/events', (req, res) => {
 
 // ---------------- helpers ----------------
 function decorateDevice(d) {
-  const cfg = store.config;
-  const online = d.lastSeen > 0 && Date.now() - d.lastSeen <= cfg.offlineTimeoutSec * 1000;
-  return Object.assign({}, d, { online });
+  const broker = store.brokerOfDevice(d);
+  const timeout = ((broker && broker.enabled ? broker.offlineTimeoutSec : 180) || 180) * 1000;
+  const online = d.lastSeen > 0 && Date.now() - d.lastSeen <= timeout;
+  return Object.assign({}, d, {
+    online,
+    brokerName: broker ? broker.name : '',
+    brokerHost: broker ? `${broker.host}:${broker.port}` : '',
+  });
 }
 
 function allDevices() {
@@ -132,7 +137,7 @@ function bad(res, msg, code = 400) {
 // ---------------- bootstrap ----------------
 app.get('/api/bootstrap', (req, res) => {
   res.json({
-    config: store.config,
+    brokers: store.brokers,
     devices: allDevices(),
     automations: allAutomations(),
     mqtt: mqttService.snapshot(),
@@ -154,12 +159,62 @@ app.get('/api/status', (req, res) => {
   });
 });
 
-// ---------------- config ----------------
-app.put('/api/config', (req, res) => {
+// ---------------- brokers（每台设备可以挂到不同的 MQTT 服务器） ----------------
+function brokerList() {
+  return store.brokers.map((b) => {
+    const link = mqttService.linkOf(b.id);
+    return Object.assign({}, b, {
+      status: link ? link.snapshot() : { status: 'idle', error: '', msgCount: 0, url: '' },
+      deviceCount: store.devices.filter((d) => d.brokerId === b.id).length,
+    });
+  });
+}
+
+app.get('/api/brokers', (req, res) => res.json({ brokers: brokerList(), mqtt: mqttService.snapshot() }));
+
+app.post('/api/brokers', (req, res) => {
   const body = req.body || {};
-  const next = store.updateConfig(body);
-  mqttService.reconfigure();
-  res.json({ config: next, mqtt: mqttService.snapshot() });
+  if (!String(body.host || '').trim()) return bad(res, '请填写服务器地址');
+  try {
+    const b = store.addBroker(body);
+    mqttService.reconfigureBroker(b.id);
+    res.json({ broker: brokerList().find((x) => x.id === b.id), mqtt: mqttService.snapshot() });
+  } catch (e) {
+    return bad(res, e.message);
+  }
+});
+
+app.put('/api/brokers/:id', (req, res) => {
+  const body = req.body || {};
+  if ('host' in body && !String(body.host || '').trim()) return bad(res, '请填写服务器地址');
+  const b = store.updateBroker(req.params.id, body);
+  if (!b) return bad(res, '服务器不存在', 404);
+  mqttService.reconfigureBroker(b.id);
+  res.json({ broker: brokerList().find((x) => x.id === b.id), mqtt: mqttService.snapshot() });
+});
+
+app.delete('/api/brokers/:id', (req, res) => {
+  const r = store.deleteBroker(req.params.id);
+  if (!r.ok) return bad(res, r.error || '删除失败');
+  mqttService.syncLinks();
+  mqttService.stop();
+  setTimeout(() => mqttService.start(), 200);
+  res.json({ ok: true, mqtt: mqttService.snapshot() });
+});
+
+app.post('/api/brokers/:id/reconnect', (req, res) => {
+  if (!store.getBroker(req.params.id)) return bad(res, '服务器不存在', 404);
+  mqttService.reconfigureBroker(req.params.id);
+  res.json({ mqtt: mqttService.snapshot() });
+});
+
+// 旧版单服务器接口（保留兼容，操作第一台）
+app.put('/api/config', (req, res) => {
+  const first = store.brokers[0];
+  if (!first) return bad(res, '没有可用的服务器');
+  const next = store.updateBroker(first.id, req.body || {});
+  mqttService.reconfigureBroker(first.id);
+  res.json({ config: next, brokers: store.brokers, mqtt: mqttService.snapshot() });
 });
 
 app.post('/api/mqtt/reconnect', (req, res) => {
@@ -174,13 +229,16 @@ app.post('/api/devices', (req, res) => {
   const body = req.body || {};
   if (!String(body.name || '').trim()) return bad(res, '设备名称不能为空');
   if (!String(body.stateTopic || '').trim()) return bad(res, '状态主题不能为空');
+  if (body.brokerId && !store.getBroker(body.brokerId)) return bad(res, '所选 MQTT 服务器不存在');
   const dev = store.addDevice(body);
   bus.emit('event', { type: 'devices' });
   res.json({ device: decorateDevice(dev) });
 });
 
 app.put('/api/devices/:id', (req, res) => {
-  const dev = store.updateDevice(req.params.id, req.body || {});
+  const body = req.body || {};
+  if (body.brokerId && !store.getBroker(body.brokerId)) return bad(res, '所选 MQTT 服务器不存在');
+  const dev = store.updateDevice(req.params.id, body);
   if (!dev) return bad(res, '设备不存在', 404);
   bus.emit('event', { type: 'devices' });
   res.json({ device: decorateDevice(dev) });
@@ -291,6 +349,7 @@ app.get('/api/system', (req, res) => {
     retainDays: RETAIN_DAYS,
     deviceCount: store.devices.length,
     automationCount: store.automations.length,
+    brokerCount: store.brokers.length,
     mqtt: mqttService.snapshot(),
     updateRepo: GH_REPO,
   });
