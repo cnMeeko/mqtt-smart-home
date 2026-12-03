@@ -19,7 +19,7 @@ async function openAbout() {
       <div class="kv"><span>Node</span><b>${esc((sys && sys.node) || '-')}</b></div>
       <div class="kv"><span>运行时长</span><b>${sys ? durText(sys.uptime * 1000) : '-'}</b></div>
       <div class="kv"><span>服务器</span><b>${esc((sys && sys.host) || '-')}</b></div>
-      <div class="kv"><span>MQTT</span><b>${esc((cfg.host || '-') + ':' + (cfg.port || ''))}</b></div>
+      <div class="kv"><span>MQTT 连接</span><b>${(S.brokers || []).length} 条 · ${PILL_TEXT[S.mqtt.status] || '未连接'}</b></div>
       <div class="kv"><span>连接状态</span><b style="color:${S.mqtt.status === 'connected' ? 'var(--green)' : 'var(--red)'}">${PILL_TEXT[S.mqtt.status] || '未连接'}</b></div>
       <div class="kv"><span>记录保留</span><b>${S.retainDays} 天</b></div>
     </div>
@@ -70,15 +70,14 @@ $$('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.getAttri
 $$('.me-row[data-go]').forEach((r) =>
   r.addEventListener('click', () => {
     const go = r.getAttribute('data-go');
-    if (go === 'config') openConfig();
-    else if (go === 'devices') openDeviceManage();
+    if (go === 'devices') openDeviceManage();
     else if (go === 'automations') openAutomationManage();
     else if (go === 'about') openAbout();
   })
 );
 $('#btnAddAuto').addEventListener('click', () => openAutomationForm(null));
-$('#btnGoConfig').addEventListener('click', () => openConfig());
-$('#connPill').addEventListener('click', () => openConfig());
+$('#btnGoDevice').addEventListener('click', () => openDeviceManage());
+$('#connPill').addEventListener('click', () => openDeviceManage());
 
 /* 隐藏时暂停轮询（省电） */
 document.addEventListener('visibilitychange', () => {
