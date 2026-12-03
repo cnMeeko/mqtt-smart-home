@@ -11,6 +11,7 @@ const { AutomationEngine, nextTimeRun, DAY_NAMES } = require('./automation');
 
 const pkg = require('../package.json');
 const APP_VERSION = process.env.APP_VERSION || pkg.version;
+const BUILD_REVISION = process.env.BUILD_REVISION || '';
 const GH_REPO = process.env.UPDATE_REPO || 'cnMeeko/mqtt-smart-home';
 const ACCESS_PASSWORD = process.env.ACCESS_PASSWORD || '';
 const PORT = Number(process.env.PORT) || 8080;
@@ -52,6 +53,7 @@ app.get('/api/auth', (req, res) => {
   res.json({ ok: true, needAuth: !!ACCESS_PASSWORD, authorized: !ACCESS_PASSWORD || token === ACCESS_PASSWORD });
 });
 
+// ---------------- SSE ----------------
 const sseClients = new Set();
 bus.on('event', (e) => {
   const data = `data: ${JSON.stringify(e)}\n\n`;
@@ -83,6 +85,7 @@ app.get('/api/events', (req, res) => {
   });
 });
 
+// ---------------- helpers ----------------
 function decorateDevice(d) {
   const cfg = store.config;
   const online = d.lastSeen > 0 && Date.now() - d.lastSeen <= cfg.offlineTimeoutSec * 1000;
@@ -126,6 +129,7 @@ function bad(res, msg, code = 400) {
   return res.status(code).json({ error: msg });
 }
 
+// ---------------- bootstrap ----------------
 app.get('/api/bootstrap', (req, res) => {
   res.json({
     config: store.config,
@@ -150,6 +154,7 @@ app.get('/api/status', (req, res) => {
   });
 });
 
+// ---------------- config ----------------
 app.put('/api/config', (req, res) => {
   const body = req.body || {};
   const next = store.updateConfig(body);
@@ -162,6 +167,7 @@ app.post('/api/mqtt/reconnect', (req, res) => {
   res.json({ mqtt: mqttService.snapshot() });
 });
 
+// ---------------- devices ----------------
 app.get('/api/devices', (req, res) => res.json({ devices: allDevices() }));
 
 app.post('/api/devices', (req, res) => {
@@ -218,6 +224,7 @@ app.post('/api/devices/:id/command', async (req, res) => {
   }
 });
 
+// ---------------- automations ----------------
 app.get('/api/automations', (req, res) => res.json({ automations: allAutomations() }));
 
 app.post('/api/automations', (req, res) => {
@@ -269,6 +276,7 @@ app.delete('/api/automations/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------------- system / OTA ----------------
 app.get('/api/system', (req, res) => {
   const mem = process.memoryUsage();
   res.json({
@@ -299,35 +307,79 @@ function cmpVersion(a, b) {
   return 0;
 }
 
+const OTA_NOTE = 'Docker 部署下已启用 Watchtower 监控，镜像发布后约 5 分钟内自动拉取并重启完成升级';
+
+function decodeXml(str) {
+  return String(str || '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+// GitHub 的 atom 订阅源不需要 token、不受匿名 API 限流影响
+async function fetchAtom(pathname) {
+  const r = await fetch(`https://github.com/${GH_REPO}/${pathname}`, {
+    headers: { 'User-Agent': 'mqtt-smart-home' },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!r.ok) throw new Error(`GitHub 返回 ${r.status}`);
+  return r.text();
+}
+
+function parseAtom(xml) {
+  const out = [];
+  const re = /<entry>([\s\S]*?)<\/entry>/g;
+  let m;
+  while ((m = re.exec(xml))) {
+    const chunk = m[1];
+    const id = (chunk.match(/<id>([^<]+)<\/id>/) || [])[1] || '';
+    const title = decodeXml((chunk.match(/<title>([^<]*)<\/title>/) || [])[1] || '');
+    const updated = (chunk.match(/<updated>([^<]+)<\/updated>/) || [])[1] || '';
+    const link = (chunk.match(/<link[^>]+href="([^"]+)"/) || [])[1] || '';
+    const sha = (id.match(/Commit\/([0-9a-f]{7,40})/) || [])[1] || '';
+    const tag = (link.match(/\/releases\/tag\/([^/]+)$/) || [])[1] || '';
+    out.push({ sha, title, updated, link, tag });
+  }
+  return out;
+}
+
 app.get('/api/update/check', async (req, res) => {
   try {
-    const r = await fetch(`https://api.github.com/repos/${GH_REPO}/releases/latest`, {
-      headers: { 'User-Agent': 'mqtt-smart-home', Accept: 'application/vnd.github+json' },
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!r.ok) {
-      return res.json({ ok: false, current: APP_VERSION, error: `GitHub 返回 ${r.status}`, repo: GH_REPO });
-    }
-    const rel = await r.json();
-    const latest = String(rel.tag_name || '').replace(/^v/, '');
-    const hasUpdate = latest ? cmpVersion(latest, APP_VERSION) > 0 : false;
+    const commits = parseAtom(await fetchAtom('commits/main.atom'));
+    const head = commits[0] || {};
+    let release = null;
+    try {
+      const rels = parseAtom(await fetchAtom('releases.atom'));
+      if (rels.length) {
+        release = rels.find((x) => cmpVersion(String(x.tag).replace(/^v/, ''), APP_VERSION) > 0) || rels[0];
+      }
+    } catch (_) {}
+
+    const hasNewRelease = release ? cmpVersion(String(release.tag).replace(/^v/, ''), APP_VERSION) > 0 : false;
+    const hasNewCommit = BUILD_REVISION ? head.sha !== BUILD_REVISION : false;
+    const hasUpdate = hasNewRelease || hasNewCommit;
+
     res.json({
       ok: true,
+      mode: release ? 'release' : 'commit',
       current: APP_VERSION,
-      latest,
+      revision: BUILD_REVISION ? BUILD_REVISION.slice(0, 7) : '',
+      latest: release ? String(release.tag).replace(/^v/, '') : head.sha ? 'main@' + head.sha.slice(0, 7) : '',
       hasUpdate,
-      name: rel.name || '',
-      body: rel.body || '',
-      publishedAt: rel.published_at,
-      htmlUrl: rel.html_url,
+      name: String(release ? release.title : head.title || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+      publishedAt: release ? release.updated : head.updated || '',
+      htmlUrl: release ? release.link : head.link || `https://github.com/${GH_REPO}`,
       repo: GH_REPO,
-      ota: 'Docker 部署下已启用 Watchtower 监控，镜像发布后约 5 分钟内自动拉取并重启完成升级',
+      ota: OTA_NOTE,
     });
   } catch (e) {
     res.json({ ok: false, current: APP_VERSION, error: '检查更新失败：' + e.message, repo: GH_REPO });
   }
 });
 
+// ---------------- static ----------------
 app.use(
   express.static(path.join(__dirname, '..', 'public'), {
     maxAge: '1h',
