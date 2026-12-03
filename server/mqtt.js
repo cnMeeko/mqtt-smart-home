@@ -2,6 +2,11 @@
 
 const mqtt = require('mqtt');
 
+const ON_SET = ['on', '1', 'true', 'open', 'opened', 'yes', 'enable', 'enabled', '1.0'];
+const OFF_SET = ['off', '0', 'false', 'close', 'closed', 'no', 'disable', 'disabled', '0.0'];
+const CMD_SUFFIX = ['set', 'cmd', 'command', 'write', 'sub', 'get'];
+const PILL_ERR = { idle: '已关闭', connecting: '连接中', disconnected: '已断开', error: '连接错误' };
+
 function parseState(payloadStr, dev) {
   const raw = String(payloadStr == null ? '' : payloadStr).trim();
   let val = raw;
@@ -12,9 +17,7 @@ function parseState(payloadStr, dev) {
     obj = null;
   }
   if (obj && typeof obj === 'object') {
-    const fields = dev.stateField
-      ? [dev.stateField]
-      : ['state', 'power', 'status', 'switch', 'relay', 'cmd', 'value', 'on'];
+    const fields = dev.stateField ? [dev.stateField] : ['state', 'power', 'status', 'switch', 'relay', 'cmd', 'value', 'on'];
     let found = false;
     for (const f of fields) {
       if (obj[f] !== undefined && obj[f] !== null) {
@@ -26,17 +29,28 @@ function parseState(payloadStr, dev) {
     if (!found) val = raw;
   }
   const lower = String(val).toLowerCase().trim();
-  const onSet = ['on', '1', 'true', 'open', 'opened', 'yes', 'enable', 'enabled', '1.0'];
-  const offSet = ['off', '0', 'false', 'close', 'closed', 'no', 'disable', 'disabled', '0.0'];
-  if (lower === String(dev.onValue || 'on').toLowerCase() || onSet.includes(lower)) return 'on';
-  if (lower === String(dev.offValue || 'off').toLowerCase() || offSet.includes(lower)) return 'off';
+  if (lower === String(dev.onValue || 'on').toLowerCase() || ON_SET.includes(lower)) return 'on';
+  if (lower === String(dev.offValue || 'off').toLowerCase() || OFF_SET.includes(lower)) return 'off';
   return null;
 }
 
-class MqttService {
-  constructor(store, bus) {
+function urlOf(cfg) {
+  if (cfg.protocol === 'ws' || cfg.protocol === 'wss') {
+    let p = cfg.path || '/mqtt';
+    if (!p.startsWith('/')) p = '/' + p;
+    return `${cfg.protocol}://${cfg.host}:${cfg.port}${p}`;
+  }
+  return `${cfg.protocol}://${cfg.host}:${cfg.port}`;
+}
+
+// 一台服务器 = 一个独立的长连接
+class BrokerLink {
+  constructor(store, bus, broker, manager) {
     this.store = store;
     this.bus = bus;
+    this.broker = broker;
+    this.manager = manager || null;
+    this.id = broker.id;
     this.client = null;
     this.status = 'idle'; // idle | connecting | connected | disconnected | error
     this.error = '';
@@ -46,24 +60,18 @@ class MqttService {
     this.subscribed = [];
   }
 
-  urlOf(cfg) {
-    if (cfg.protocol === 'ws' || cfg.protocol === 'wss') {
-      let p = cfg.path || '/mqtt';
-      if (!p.startsWith('/')) p = '/' + p;
-      return `${cfg.protocol}://${cfg.host}:${cfg.port}${p}`;
-    }
-    return `${cfg.protocol}://${cfg.host}:${cfg.port}`;
-  }
-
   snapshot() {
-    const cfg = this.store.config;
     return {
+      id: this.id,
+      name: this.broker.name,
       status: this.status,
       error: this.error,
       since: this.since,
       msgCount: this.msgCount,
       lastMessageAt: this.lastMessageAt,
-      url: cfg.host ? this.urlOf(cfg) : '',
+      url: this.broker.host ? urlOf(this.broker) : '',
+      subscribeTopic: this.broker.subscribeTopic,
+      enabled: !!this.broker.enabled,
       subscribed: this.subscribed,
     };
   }
@@ -72,17 +80,23 @@ class MqttService {
     this.status = status;
     this.error = error || '';
     this.since = Date.now();
-    this.bus.emit('event', { type: 'mqtt', status: this.snapshot() });
+    this.emitStatus();
+  }
+
+  emitStatus() {
+    const broker = this.snapshot();
+    const agg = this.manager ? this.manager.snapshot() : broker;
+    this.bus.emit('event', { type: 'mqtt', brokerId: this.id, broker, status: agg });
   }
 
   start() {
     this.stop();
-    const cfg = this.store.config;
+    const cfg = this.broker;
     if (!cfg.enabled || !cfg.host) {
       this.setStatus('idle', cfg.enabled ? '未填写服务器地址' : '已关闭连接');
       return;
     }
-    const url = this.urlOf(cfg);
+    const url = urlOf(cfg);
     this.setStatus('connecting');
     const opts = {
       clientId: cfg.clientId,
@@ -95,7 +109,7 @@ class MqttService {
       protocolVersion: 4,
       protocolId: 'MQTT',
     };
-    console.log('[mqtt] connecting to', url, 'clientId=', cfg.clientId);
+    console.log(`[mqtt:${cfg.name}] connecting`, url, 'clientId=', cfg.clientId);
     let client;
     try {
       client = mqtt.connect(url, opts);
@@ -108,18 +122,17 @@ class MqttService {
     client.on('connect', () => {
       this.setStatus('connected');
       this.subscribed = [];
-      const topics = String(cfg.subscribeTopic || '')
+      String(cfg.subscribeTopic || '')
         .split(',')
         .map((s) => s.trim())
-        .filter(Boolean);
-      topics.forEach((t) => {
-        client.subscribe(t, { qos: cfg.qos }, (err) => {
-          if (err) console.error('[mqtt] subscribe failed', t, err.message);
-          else this.subscribed.push(t);
+        .filter(Boolean)
+        .forEach((t) => {
+          client.subscribe(t, { qos: cfg.qos }, (err) => {
+            if (err) console.error(`[mqtt:${cfg.name}] subscribe failed`, t, err.message);
+            else this.subscribed.push(t);
+          });
         });
-      });
-      this.msgCount = this.msgCount || 0;
-      this.bus.emit('event', { type: 'mqtt', status: this.snapshot() });
+      this.emitStatus();
     });
 
     client.on('reconnect', () => this.setStatus('connecting', '正在重连…'));
@@ -127,9 +140,7 @@ class MqttService {
       if (this.status === 'connected') this.setStatus('disconnected');
     });
     client.on('offline', () => this.setStatus('disconnected', '网络离线'));
-    client.on('error', (err) => {
-      this.setStatus('error', err && err.message ? err.message : String(err));
-    });
+    client.on('error', (err) => this.setStatus('error', err && err.message ? err.message : String(err)));
     client.on('message', (topic, payload) => {
       this.msgCount++;
       this.lastMessageAt = Date.now();
@@ -138,20 +149,20 @@ class MqttService {
   }
 
   handleMessage(topic, payloadStr) {
-    const cfg = this.store.config;
+    const cfg = this.broker;
     // 忽略自己下发的指令回显（订阅范围通常覆盖了指令主题）
-    const isCmdTopic = this.store.devices.some((d) => d.cmdTopic && d.cmdTopic === topic);
+    const isCmdTopic = this.store.devices.some((d) => d.brokerId === this.id && d.cmdTopic && d.cmdTopic === topic);
     if (isCmdTopic) return;
-    let dev = this.store.findDeviceByTopic(topic);
+    let dev = this.store.findDeviceByTopic(this.id, topic);
     if (!dev) {
       if (!cfg.autoDiscover) return;
       // 指令类主题不参与自动发现（set / cmd / command 等）
       const lastSeg = (topic.split('/').filter(Boolean).pop() || '').toLowerCase();
-      if (['set', 'cmd', 'command', 'write', 'sub', 'get'].includes(lastSeg)) return;
+      if (CMD_SUFFIX.includes(lastSeg)) return;
       // 只有能解析出开/关状态的主题才自动建设备，避免把无关主题（心跳、日志）建成设备
       const preview = parseState(payloadStr, { onValue: 'on', offValue: 'off' });
       if (!preview) return;
-      dev = this.store.createAutoDevice(topic);
+      dev = this.store.createAutoDevice(this.id, topic);
       this.bus.emit('event', { type: 'devices', reason: 'discovered' });
     }
     this.store.touchDevice(dev.id, payloadStr);
@@ -169,9 +180,9 @@ class MqttService {
   }
 
   publish(topic, payload, opts = {}) {
-    const cfg = this.store.config;
+    const cfg = this.broker;
     if (!this.client || this.status !== 'connected') {
-      throw new Error('MQTT 未连接，指令未发送');
+      throw new Error(`服务器「${cfg.name || cfg.host}」未连接，指令未发送`);
     }
     if (!topic) throw new Error('设备未配置指令主题');
     return new Promise((resolve, reject) => {
@@ -184,18 +195,6 @@ class MqttService {
     });
   }
 
-  async command(device, command, source = 'manual', note = '') {
-    if (!device) throw new Error('设备不存在');
-    let finalCmd = command;
-    if (command === 'toggle') finalCmd = device.state === 'on' ? 'off' : 'on';
-    if (finalCmd !== 'on' && finalCmd !== 'off') throw new Error('指令不合法');
-    const payload = finalCmd === 'on' ? device.onPayload : device.offPayload;
-    await this.publish(device.cmdTopic, payload);
-    const res = this.store.setDeviceState(device.id, finalCmd, source, note);
-    this.bus.emit('event', { type: 'device', id: device.id, state: finalCmd, at: Date.now(), src: source });
-    return { state: finalCmd, changed: !!(res && res.changed) };
-  }
-
   stop() {
     if (this.client) {
       try {
@@ -205,11 +204,106 @@ class MqttService {
       this.client = null;
     }
   }
+}
+
+class MqttService {
+  constructor(store, bus) {
+    this.store = store;
+    this.bus = bus;
+    this.links = new Map();
+    this.msgCount = 0;
+    this.lastMessageAt = 0;
+  }
+
+  linkOf(id) {
+    return this.links.get(id) || null;
+  }
+
+  // 按 store 里的 brokers 列表对齐连接（新增的建连、删除的断开）
+  syncLinks() {
+    const ids = new Set(this.store.brokers.map((b) => b.id));
+    for (const [id, link] of this.links) {
+      if (!ids.has(id)) {
+        link.stop();
+        this.links.delete(id);
+      }
+    }
+    for (const b of this.store.brokers) {
+      const existing = this.links.get(b.id);
+      if (existing) existing.broker = b;
+      else this.links.set(b.id, new BrokerLink(this.store, this.bus, b, this));
+    }
+  }
+
+  start() {
+    this.syncLinks();
+    for (const link of this.links.values()) link.start();
+  }
+
+  // 聚合状态：给前端一个总览，同时给出每台服务器的明细
+  snapshot() {
+    const list = Array.from(this.links.values()).map((l) => l.snapshot());
+    const total = list.length;
+    const connected = list.filter((l) => l.status === 'connected').length;
+    const connecting = list.filter((l) => l.status === 'connecting').length;
+    let status = 'idle';
+    if (total) {
+      if (connected === total) status = 'connected';
+      else if (connected > 0) status = 'connected';
+      else if (connecting > 0) status = 'connecting';
+      else status = 'error';
+    }
+    const bad = list.filter((l) => l.status !== 'connected');
+    const error = bad.map((l) => `${l.name}: ${l.error || PILL_ERR[l.status] || '未连接'}`).join('；');
+    return {
+      status,
+      error: connected === total ? '' : error,
+      connectedCount: connected,
+      total,
+      since: list.length ? Math.min(...list.map((l) => l.since)) : Date.now(),
+      msgCount: list.reduce((s, l) => s + (l.msgCount || 0), 0),
+      lastMessageAt: list.reduce((s, l) => Math.max(s, l.lastMessageAt || 0), 0),
+      url: list.length === 1 ? list[0].url : '',
+      subscribeTopic: list.length === 1 ? list[0].subscribeTopic : '',
+      brokers: list,
+    };
+  }
+
+  async command(device, command, source = 'manual', note = '') {
+    if (!device) throw new Error('设备不存在');
+    const link = this.linkOf(device.brokerId);
+    if (!link) throw new Error('设备所属的 MQTT 服务器不存在');
+    let finalCmd = command;
+    if (command === 'toggle') finalCmd = device.state === 'on' ? 'off' : 'on';
+    if (finalCmd !== 'on' && finalCmd !== 'off') throw new Error('指令不合法');
+    const payload = finalCmd === 'on' ? device.onPayload : device.offPayload;
+    await link.publish(device.cmdTopic, payload);
+    const res = this.store.setDeviceState(device.id, finalCmd, source, note);
+    this.bus.emit('event', { type: 'device', id: device.id, state: finalCmd, at: Date.now(), src: source });
+    return { state: finalCmd, changed: !!(res && res.changed) };
+  }
+
+  stop() {
+    for (const link of this.links.values()) link.stop();
+    this.links.clear();
+  }
 
   reconfigure() {
     this.stop();
     setTimeout(() => this.start(), 200);
   }
+
+  // 单台服务器改参数后只重连它自己，不影响其它设备
+  reconfigureBroker(id) {
+    this.syncLinks();
+    const link = this.links.get(id);
+    if (link) {
+      const b = this.store.getBroker(id);
+      if (b) link.broker = b;
+      link.start();
+    }
+    this.bus.emit('event', { type: 'mqtt', brokerId: id, status: this.snapshot() });
+  }
 }
 
-module.exports = { MqttService, parseState };
+module.exports = { MqttService, BrokerLink, parseState, urlOf };
