@@ -69,6 +69,7 @@ class Store {
       try {
         loaded = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
       } catch (e) {
+        // 损坏时备份，避免继续写坏
         try {
           fs.renameSync(STATE_FILE, STATE_FILE + '.broken.' + Date.now());
         } catch (_) {}
@@ -81,6 +82,7 @@ class Store {
       automations: Array.isArray(base.automations) ? base.automations : [],
       createdAt: base.createdAt || Date.now(),
     };
+    // 校验/补全设备字段
     this.state.devices = this.state.devices
       .filter((d) => d && d.id)
       .map((d) => ({
@@ -107,9 +109,17 @@ class Store {
     return this.state;
   }
 
-  get config() { return this.state.config; }
-  get devices() { return this.state.devices; }
-  get automations() { return this.state.automations; }
+  get config() {
+    return this.state.config;
+  }
+
+  get devices() {
+    return this.state.devices;
+  }
+
+  get automations() {
+    return this.state.automations;
+  }
 
   saveNow() {
     try {
@@ -130,12 +140,14 @@ class Store {
     }, 150);
   }
 
+  // ---------- config ----------
   updateConfig(patch) {
     this.state.config = normalizeConfig(Object.assign({}, this.state.config, patch || {}), defaultConfig());
     this.save();
     return this.state.config;
   }
 
+  // ---------- devices ----------
   getDevice(id) {
     return this.state.devices.find((d) => d.id === id) || null;
   }
@@ -167,13 +179,23 @@ class Store {
   }
 
   createAutoDevice(topic) {
+    // 常见约定：<前缀>/<设备key>/state → 指令主题 <前缀>/<设备key>/set
     const segs = topic.split('/').filter(Boolean);
-    const short = segs[segs.length - 1] || topic;
+    const last = (segs[segs.length - 1] || '').toLowerCase();
     const cmdBase = (this.state.config.publishTopic || 'doubao-home/cmd').replace(/\/+$/, '');
+    const suffix = ['state', 'status', 'power', 'switch', 'relay'].includes(last);
+    let key = segs[segs.length - 1] || topic;
+    let cmdTopic;
+    if (suffix && segs.length >= 2) {
+      key = segs[segs.length - 2];
+      cmdTopic = segs.slice(0, -1).concat('set').join('/');
+    } else {
+      cmdTopic = `${cmdBase}/${key}`;
+    }
     const dev = this.addDevice({
-      name: short,
+      name: key,
       stateTopic: topic,
-      cmdTopic: `${cmdBase}/${short}`,
+      cmdTopic,
       source: 'auto',
     });
     return dev;
@@ -195,6 +217,7 @@ class Store {
     const idx = this.state.devices.findIndex((d) => d.id === id);
     if (idx < 0) return false;
     this.state.devices.splice(idx, 1);
+    // 关联自动化一并移除，避免悬空引用
     this.state.automations = this.state.automations.filter(
       (a) => a.action.deviceId !== id && (!a.trigger.deviceId || a.trigger.deviceId !== id)
     );
@@ -214,6 +237,7 @@ class Store {
     return dev;
   }
 
+  // ---------- history ----------
   historyFile(id) {
     return path.join(HISTORY_DIR, id + '.jsonl');
   }
@@ -285,6 +309,7 @@ class Store {
     if (removed) console.log(`[store] 清理过期执行记录 ${removed} 条`);
   }
 
+  // ---------- automations ----------
   getAutomation(id) {
     return this.state.automations.find((a) => a.id === id) || null;
   }
@@ -310,7 +335,9 @@ class Store {
     const trigger = { type: trig.type === 'countdown' || trig.type === 'condition' ? trig.type : 'time' };
     if (trigger.type === 'time') {
       trigger.at = /^\d{1,2}:\d{2}$/.test(trig.at || '') ? trig.at : '07:00';
-      trigger.days = Array.isArray(trig.days) ? trig.days.map(Number).filter((d) => d >= 0 && d <= 6) : [];
+      trigger.days = Array.isArray(trig.days)
+        ? trig.days.map(Number).filter((d) => d >= 0 && d <= 6)
+        : [];
     } else if (trigger.type === 'countdown') {
       trigger.seconds = Math.min(7 * 86400, Math.max(1, Number(trig.seconds) || 60));
       trigger.repeat = !!trig.repeat;
