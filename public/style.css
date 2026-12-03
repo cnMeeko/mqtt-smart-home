@@ -37,18 +37,25 @@ button {
   cursor: pointer;
 }
 
-input, select { font-family: inherit; font-size: 16px; }
+input, select {
+  font-family: inherit;
+  font-size: 16px;
+}
 
 h1, h2, p { margin: 0; }
 
 .app { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
 
-.main { flex: 1; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+.main {
+  flex: 1;
+  padding-bottom: calc(58px + max(4px, min(env(safe-area-inset-bottom), 12px)));
+}
 
 .page { display: none; padding: 0 16px; }
 .page.active { display: block; animation: fade 0.18s ease; }
 @keyframes fade { from { opacity: 0.4; } to { opacity: 1; } }
 
+/* ---------- top bar ---------- */
 .topbar {
   position: sticky;
   top: 0;
@@ -57,7 +64,7 @@ h1, h2, p { margin: 0; }
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
-  padding: calc(18px + env(safe-area-inset-top)) 0 14px;
+  padding: max(4px, min(env(safe-area-inset-top), 12px)) 0 10px;
   background: linear-gradient(var(--bg) 78%, rgba(244, 245, 247, 0));
 }
 .topbar h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.4px; }
@@ -88,6 +95,7 @@ h1, h2, p { margin: 0; }
 .pill.connecting { background: rgba(47, 107, 255, 0.12); color: var(--blue); }
 .pill.error, .pill.disconnected { background: rgba(224, 69, 60, 0.12); color: var(--red); }
 
+/* ---------- device list ---------- */
 .device-list { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
 
 .dev-row {
@@ -153,12 +161,14 @@ h1, h2, p { margin: 0; }
 
 .list-hint { text-align: center; color: #b6bbc7; font-size: 12px; margin: 18px 0 8px; }
 
+/* ---------- empty ---------- */
 .empty { text-align: center; padding: 44px 18px; color: var(--muted); }
 .empty-icon { font-size: 40px; margin-bottom: 12px; }
 .empty-title { font-size: 16px; font-weight: 600; color: #4a5160; margin-bottom: 8px; }
 .empty-text { font-size: 13px; line-height: 1.6; }
 .empty .btn { margin-top: 16px; }
 
+/* ---------- buttons ---------- */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -178,6 +188,7 @@ h1, h2, p { margin: 0; }
 .btn.block { width: 100%; }
 .btn[disabled] { opacity: 0.55; }
 
+/* ---------- automation ---------- */
 .auto-list { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding-bottom: 92px; }
 
 .auto-card {
@@ -221,6 +232,7 @@ h1, h2, p { margin: 0; }
 }
 .auto-ops button:active { background: #ebeef4; }
 
+/* switch */
 .switch { position: relative; display: inline-block; width: 46px; height: 28px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; }
 .switch span {
@@ -245,6 +257,7 @@ h1, h2, p { margin: 0; }
 .switch input:checked + span { background: var(--green); }
 .switch input:checked + span::after { transform: translateX(18px); }
 
+/* ---------- fab ---------- */
 .fab {
   position: fixed;
   right: 20px;
@@ -264,6 +277,7 @@ h1, h2, p { margin: 0; }
 }
 .fab:active { transform: scale(0.95); }
 
+/* ---------- my ---------- */
 .me-list { display: flex; flex-direction: column; gap: 14px; }
 .me-card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
 .me-row {
@@ -294,6 +308,7 @@ h1, h2, p { margin: 0; }
 .chev { color: #c3c8d3; font-size: 18px; }
 .me-foot { text-align: center; font-size: 12px; color: #b6bbc7; padding: 6px 0 10px; }
 
+/* ---------- tab bar ---------- */
 .tabbar {
   position: fixed;
   left: 0;
@@ -304,7 +319,7 @@ h1, h2, p { margin: 0; }
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(14px);
   border-top: 1px solid var(--line);
-  padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+  padding: 6px 8px max(4px, min(env(safe-area-inset-bottom), 12px));
 }
 .tab {
   flex: 1;
@@ -320,6 +335,7 @@ h1, h2, p { margin: 0; }
 .tab svg rect, .tab svg circle { fill: none; }
 .tab.active { color: var(--blue); font-weight: 600; }
 
+/* ---------- stack / sheets ---------- */
 .stack { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
 .sheet {
   position: absolute;
@@ -350,7 +366,7 @@ h1, h2, p { margin: 0; }
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: calc(12px + env(safe-area-inset-top)) 14px 12px;
+  padding: max(4px, min(env(safe-area-inset-top), 12px)) 14px 10px;
   background: var(--card);
   border-bottom: 1px solid var(--line);
   position: sticky;
@@ -371,7 +387,7 @@ h1, h2, p { margin: 0; }
 .head-btn.primary { background: var(--blue); color: #fff; }
 .sheet-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px; }
 .sheet-foot {
-  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  padding: 10px 14px max(6px, min(env(safe-area-inset-bottom), 12px));
   background: var(--card);
   border-top: 1px solid var(--line);
   display: flex;
@@ -379,6 +395,7 @@ h1, h2, p { margin: 0; }
 }
 .sheet-foot .btn { flex: 1; }
 
+/* ---------- forms ---------- */
 .form-card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; margin-bottom: 14px; }
 .form-title { padding: 14px 14px 4px; font-size: 12px; color: var(--muted); letter-spacing: 0.4px; }
 .field { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; }
@@ -437,6 +454,7 @@ h1, h2, p { margin: 0; }
   padding: 0 4px 12px;
 }
 
+/* ---------- history ---------- */
 .hist-stats { display: flex; gap: 10px; margin-bottom: 14px; }
 .stat {
   flex: 1;
@@ -474,6 +492,7 @@ h1, h2, p { margin: 0; }
 
 .hist-empty { text-align: center; color: var(--muted); padding: 50px 0; font-size: 13px; }
 
+/* ---------- login ---------- */
 .login {
   position: fixed;
   inset: 0;
@@ -503,6 +522,7 @@ h1, h2, p { margin: 0; }
 .login-card .btn { width: 100%; margin-top: 12px; }
 .login-err { color: var(--red); font-size: 12.5px; margin-top: 10px; min-height: 16px; }
 
+/* ---------- toast ---------- */
 .toast {
   position: fixed;
   left: 50%;
@@ -522,6 +542,7 @@ h1, h2, p { margin: 0; }
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+/* ---------- misc ---------- */
 .row-inline { display: flex; gap: 8px; }
 .row-inline > * { flex: 1; }
 .dot-txt { font-size: 12px; color: var(--muted); }
