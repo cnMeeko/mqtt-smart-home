@@ -7,12 +7,14 @@ RUN npm install --omit=dev --no-audit --no-fund
 FROM node:22-alpine
 ARG APP_VERSION=1.0.0
 ARG IMAGE_NAME=ghcr.io/cnmeeko/mqtt-smart-home:latest
+ARG BUILD_REVISION=
 ENV NODE_ENV=production \
     TZ=Asia/Shanghai \
     DATA_DIR=/data \
     PORT=8080 \
     APP_VERSION=${APP_VERSION} \
-    IMAGE_NAME=${IMAGE_NAME}
+    IMAGE_NAME=${IMAGE_NAME} \
+    BUILD_REVISION=${BUILD_REVISION}
 
 RUN apk add --no-cache tini wget && addgroup -S app 2>/dev/null; adduser -S app -G app 2>/dev/null; true
 

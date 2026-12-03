@@ -1,3 +1,4 @@
+
 name: build-and-publish
 
 on:
@@ -67,6 +68,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             APP_VERSION=${{ steps.ver.outputs.version }}
+            BUILD_REVISION=${{ github.sha }}
             IMAGE_NAME=${{ env.IMAGE }}:${{ steps.ver.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -78,6 +80,6 @@ jobs:
           name: v${{ steps.ver.outputs.version }}
           generate_release_notes: true
           body: |
-            镜像标签：`${{ steps.ver.outputs.version }}` / `sha-*` / `latest`
+            Docker 镜像：`${{ env.IMAGE }}:${{ steps.ver.outputs.version }}` / `:latest`
 
-            OTA 说明：服务器上的 Watchtower 每 5 分钟检查一次 `latest`，镜像更新后自动重启容器完成升级。
+            OTA 说明：服务器上的 Watchtower 每 5 分钟检查一次 `:latest`，镜像更新后自动重启容器完成升级。
