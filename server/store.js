@@ -17,8 +17,10 @@ function uid(n = 10) {
   return crypto.randomBytes(8).toString('hex').slice(0, n);
 }
 
-function defaultConfig() {
+function defaultBroker(name) {
   return {
+    id: uid(8),
+    name: name || 'MQTT 服务器',
     protocol: 'mqtt',
     host: 'broker.emqx.io',
     port: 1883,
@@ -36,8 +38,10 @@ function defaultConfig() {
   };
 }
 
-function normalizeConfig(input, base) {
-  const cfg = Object.assign({}, base, input || {});
+function normalizeBroker(input, base) {
+  const cfg = Object.assign({}, base || defaultBroker(), input || {});
+  cfg.id = String(cfg.id || '').trim() || uid(8);
+  cfg.name = String(cfg.name || '').trim() || (cfg.host ? String(cfg.host) : 'MQTT 服务器');
   cfg.protocol = PROTOCOLS.includes(cfg.protocol) ? cfg.protocol : 'mqtt';
   cfg.host = String(cfg.host || '').trim();
   cfg.port = Number(cfg.port) || (cfg.protocol === 'mqtts' ? 8883 : cfg.protocol === 'ws' ? 8083 : 1883);
@@ -76,8 +80,15 @@ class Store {
       }
     }
     const base = loaded && typeof loaded === 'object' ? loaded : {};
+    // 兼容旧版单服务器配置：把 config 迁移成 brokers[0]
+    let rawBrokers = Array.isArray(base.brokers) ? base.brokers.slice() : [];
+    if (!rawBrokers.length && base.config) rawBrokers = [base.config];
+    if (!rawBrokers.length) rawBrokers = [{}];
+    const brokers = rawBrokers
+      .slice(0, 20)
+      .map((b, i) => normalizeBroker(b, defaultBroker('服务器 ' + (i + 1))));
     this.state = {
-      config: normalizeConfig(base.config, defaultConfig()),
+      brokers,
       devices: Array.isArray(base.devices) ? base.devices : [],
       automations: Array.isArray(base.automations) ? base.automations : [],
       createdAt: base.createdAt || Date.now(),
@@ -87,6 +98,7 @@ class Store {
       .filter((d) => d && d.id)
       .map((d) => ({
         id: d.id,
+        brokerId: brokers.some((b) => b.id === d.brokerId) ? d.brokerId : brokers[0].id,
         name: d.name || d.id,
         stateTopic: d.stateTopic || '',
         cmdTopic: d.cmdTopic || '',
@@ -109,8 +121,13 @@ class Store {
     return this.state;
   }
 
+  get brokers() {
+    return this.state.brokers;
+  }
+
+  // 兼容旧调用：默认指向第一台服务器
   get config() {
-    return this.state.config;
+    return this.state.brokers[0];
   }
 
   get devices() {
@@ -140,11 +157,44 @@ class Store {
     }, 150);
   }
 
-  // ---------- config ----------
-  updateConfig(patch) {
-    this.state.config = normalizeConfig(Object.assign({}, this.state.config, patch || {}), defaultConfig());
+  // ---------- brokers ----------
+  getBroker(id) {
+    return this.state.brokers.find((b) => b.id === id) || null;
+  }
+
+  brokerOfDevice(dev) {
+    return dev ? this.getBroker(dev.brokerId) || this.state.brokers[0] : this.state.brokers[0];
+  }
+
+  addBroker(input) {
+    if (this.state.brokers.length >= 20) throw new Error('最多支持 20 台 MQTT 服务器');
+    const b = normalizeBroker(input || {}, defaultBroker('服务器 ' + (this.state.brokers.length + 1)));
+    b.id = uid(8);
+    this.state.brokers.push(b);
     this.save();
-    return this.state.config;
+    return b;
+  }
+
+  updateBroker(id, patch) {
+    const idx = this.state.brokers.findIndex((b) => b.id === id);
+    if (idx < 0) return null;
+    this.state.brokers[idx] = normalizeBroker(
+      Object.assign({}, this.state.brokers[idx], patch || {}, { id }),
+      defaultBroker()
+    );
+    this.save();
+    return this.state.brokers[idx];
+  }
+
+  deleteBroker(id) {
+    if (this.state.brokers.length <= 1) return { ok: false, error: '至少保留一台服务器' };
+    const used = this.state.devices.filter((d) => d.brokerId === id).length;
+    if (used) return { ok: false, error: `该服务器下还有 ${used} 台设备，请先移动或删除这些设备` };
+    const idx = this.state.brokers.findIndex((b) => b.id === id);
+    if (idx < 0) return { ok: false, error: '服务器不存在' };
+    this.state.brokers.splice(idx, 1);
+    this.save();
+    return { ok: true };
   }
 
   // ---------- devices ----------
@@ -152,13 +202,15 @@ class Store {
     return this.state.devices.find((d) => d.id === id) || null;
   }
 
-  findDeviceByTopic(topic) {
-    return this.state.devices.find((d) => d.stateTopic === topic) || null;
+  findDeviceByTopic(brokerId, topic) {
+    return this.state.devices.find((d) => d.brokerId === brokerId && d.stateTopic === topic) || null;
   }
 
   addDevice(input) {
+    const brokerId = this.state.brokers.some((b) => b.id === input.brokerId) ? input.brokerId : this.state.brokers[0].id;
     const dev = {
       id: uid(10),
+      brokerId,
       name: String(input.name || '').trim() || '未命名设备',
       stateTopic: String(input.stateTopic || '').trim(),
       cmdTopic: String(input.cmdTopic || '').trim(),
@@ -178,11 +230,12 @@ class Store {
     return dev;
   }
 
-  createAutoDevice(topic) {
+  createAutoDevice(brokerId, topic) {
+    const broker = this.getBroker(brokerId) || this.state.brokers[0];
     // 常见约定：<前缀>/<设备key>/state → 指令主题 <前缀>/<设备key>/set
     const segs = topic.split('/').filter(Boolean);
     const last = (segs[segs.length - 1] || '').toLowerCase();
-    const cmdBase = (this.state.config.publishTopic || 'doubao-home/cmd').replace(/\/+$/, '');
+    const cmdBase = (broker.publishTopic || 'doubao-home/cmd').replace(/\/+$/, '');
     const suffix = ['state', 'status', 'power', 'switch', 'relay'].includes(last);
     let key = segs[segs.length - 1] || topic;
     let cmdTopic;
@@ -193,6 +246,7 @@ class Store {
       cmdTopic = `${cmdBase}/${key}`;
     }
     const dev = this.addDevice({
+      brokerId: broker.id,
       name: key,
       stateTopic: topic,
       cmdTopic,
@@ -204,10 +258,11 @@ class Store {
   updateDevice(id, patch) {
     const dev = this.getDevice(id);
     if (!dev) return null;
-    const keys = ['name', 'stateTopic', 'cmdTopic', 'onPayload', 'offPayload', 'stateField', 'onValue', 'offValue'];
+    const keys = ['name', 'stateTopic', 'cmdTopic', 'onPayload', 'offPayload', 'stateField', 'onValue', 'offValue', 'brokerId'];
     for (const k of keys) {
       if (patch[k] !== undefined) dev[k] = String(patch[k]);
     }
+    if (!this.state.brokers.some((b) => b.id === dev.brokerId)) dev.brokerId = this.state.brokers[0].id;
     dev.name = dev.name.trim() || '未命名设备';
     this.save();
     return dev;
@@ -372,4 +427,4 @@ class Store {
   }
 }
 
-module.exports = { Store, DATA_DIR, RETAIN_DAYS, defaultConfig, normalizeConfig, uid };
+module.exports = { Store, DATA_DIR, RETAIN_DAYS, defaultBroker, normalizeBroker, uid };
