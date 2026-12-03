@@ -1,0 +1,348 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const HISTORY_DIR = path.join(DATA_DIR, 'history');
+const STATE_FILE = path.join(DATA_DIR, 'state.json');
+
+// 数据（执行记录）保留天数
+const RETAIN_DAYS = 30;
+
+const PROTOCOLS = ['mqtt', 'mqtts', 'ws', 'wss'];
+
+function uid(n = 10) {
+  return crypto.randomBytes(8).toString('hex').slice(0, n);
+}
+
+function defaultConfig() {
+  return {
+    protocol: 'mqtt',
+    host: 'broker.emqx.io',
+    port: 1883,
+    path: '/mqtt',
+    clientId: 'home-' + uid(6),
+    username: '',
+    password: '',
+    subscribeTopic: 'doubao-home/#',
+    publishTopic: 'doubao-home/cmd',
+    qos: 0,
+    retain: false,
+    autoDiscover: true,
+    offlineTimeoutSec: 180,
+    enabled: true,
+  };
+}
+
+function normalizeConfig(input, base) {
+  const cfg = Object.assign({}, base, input || {});
+  cfg.protocol = PROTOCOLS.includes(cfg.protocol) ? cfg.protocol : 'mqtt';
+  cfg.host = String(cfg.host || '').trim();
+  cfg.port = Number(cfg.port) || (cfg.protocol === 'mqtts' ? 8883 : cfg.protocol === 'ws' ? 8083 : 1883);
+  cfg.path = String(cfg.path || '/mqtt').trim();
+  if (!cfg.path.startsWith('/')) cfg.path = '/' + cfg.path;
+  cfg.clientId = String(cfg.clientId || '').trim() || 'home-' + uid(6);
+  cfg.username = String(cfg.username || '');
+  cfg.password = String(cfg.password || '');
+  cfg.subscribeTopic = String(cfg.subscribeTopic || '').trim();
+  cfg.publishTopic = String(cfg.publishTopic || '').trim();
+  cfg.qos = [0, 1, 2].includes(Number(cfg.qos)) ? Number(cfg.qos) : 0;
+  cfg.retain = !!cfg.retain;
+  cfg.autoDiscover = cfg.autoDiscover !== false;
+  cfg.offlineTimeoutSec = Math.min(86400, Math.max(10, Number(cfg.offlineTimeoutSec) || 180));
+  cfg.enabled = cfg.enabled !== false;
+  return cfg;
+}
+
+class Store {
+  constructor() {
+    this.state = null;
+    this._saveTimer = null;
+  }
+
+  init() {
+    fs.mkdirSync(HISTORY_DIR, { recursive: true });
+    let loaded = null;
+    if (fs.existsSync(STATE_FILE)) {
+      try {
+        loaded = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+      } catch (e) {
+        try {
+          fs.renameSync(STATE_FILE, STATE_FILE + '.broken.' + Date.now());
+        } catch (_) {}
+      }
+    }
+    const base = loaded && typeof loaded === 'object' ? loaded : {};
+    this.state = {
+      config: normalizeConfig(base.config, defaultConfig()),
+      devices: Array.isArray(base.devices) ? base.devices : [],
+      automations: Array.isArray(base.automations) ? base.automations : [],
+      createdAt: base.createdAt || Date.now(),
+    };
+    this.state.devices = this.state.devices
+      .filter((d) => d && d.id)
+      .map((d) => ({
+        id: d.id,
+        name: d.name || d.id,
+        stateTopic: d.stateTopic || '',
+        cmdTopic: d.cmdTopic || '',
+        onPayload: d.onPayload === undefined ? '{"cmd":"on"}' : String(d.onPayload),
+        offPayload: d.offPayload === undefined ? '{"cmd":"off"}' : String(d.offPayload),
+        stateField: d.stateField || '',
+        onValue: d.onValue || 'on',
+        offValue: d.offValue || 'off',
+        state: d.state === 'on' || d.state === 'off' ? d.state : null,
+        lastSeen: Number(d.lastSeen) || 0,
+        lastPayload: d.lastPayload || '',
+        createdAt: d.createdAt || Date.now(),
+        source: d.source || 'manual',
+      }));
+
+    this.saveNow();
+    this.prune();
+    this._pruneTimer = setInterval(() => this.prune(), 6 * 60 * 60 * 1000);
+    if (this._pruneTimer.unref) this._pruneTimer.unref();
+    return this.state;
+  }
+
+  get config() { return this.state.config; }
+  get devices() { return this.state.devices; }
+  get automations() { return this.state.automations; }
+
+  saveNow() {
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const tmp = STATE_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2));
+      fs.renameSync(tmp, STATE_FILE);
+    } catch (e) {
+      console.error('[store] save failed:', e.message);
+    }
+  }
+
+  save() {
+    if (this._saveTimer) clearTimeout(this._saveTimer);
+    this._saveTimer = setTimeout(() => {
+      this._saveTimer = null;
+      this.saveNow();
+    }, 150);
+  }
+
+  updateConfig(patch) {
+    this.state.config = normalizeConfig(Object.assign({}, this.state.config, patch || {}), defaultConfig());
+    this.save();
+    return this.state.config;
+  }
+
+  getDevice(id) {
+    return this.state.devices.find((d) => d.id === id) || null;
+  }
+
+  findDeviceByTopic(topic) {
+    return this.state.devices.find((d) => d.stateTopic === topic) || null;
+  }
+
+  addDevice(input) {
+    const dev = {
+      id: uid(10),
+      name: String(input.name || '').trim() || '未命名设备',
+      stateTopic: String(input.stateTopic || '').trim(),
+      cmdTopic: String(input.cmdTopic || '').trim(),
+      onPayload: input.onPayload === undefined ? '{"cmd":"on"}' : String(input.onPayload),
+      offPayload: input.offPayload === undefined ? '{"cmd":"off"}' : String(input.offPayload),
+      stateField: String(input.stateField || '').trim(),
+      onValue: String(input.onValue || 'on'),
+      offValue: String(input.offValue || 'off'),
+      state: null,
+      lastSeen: 0,
+      lastPayload: '',
+      createdAt: Date.now(),
+      source: input.source || 'manual',
+    };
+    this.state.devices.push(dev);
+    this.save();
+    return dev;
+  }
+
+  createAutoDevice(topic) {
+    const segs = topic.split('/').filter(Boolean);
+    const short = segs[segs.length - 1] || topic;
+    const cmdBase = (this.state.config.publishTopic || 'doubao-home/cmd').replace(/\/+$/, '');
+    const dev = this.addDevice({
+      name: short,
+      stateTopic: topic,
+      cmdTopic: `${cmdBase}/${short}`,
+      source: 'auto',
+    });
+    return dev;
+  }
+
+  updateDevice(id, patch) {
+    const dev = this.getDevice(id);
+    if (!dev) return null;
+    const keys = ['name', 'stateTopic', 'cmdTopic', 'onPayload', 'offPayload', 'stateField', 'onValue', 'offValue'];
+    for (const k of keys) {
+      if (patch[k] !== undefined) dev[k] = String(patch[k]);
+    }
+    dev.name = dev.name.trim() || '未命名设备';
+    this.save();
+    return dev;
+  }
+
+  deleteDevice(id) {
+    const idx = this.state.devices.findIndex((d) => d.id === id);
+    if (idx < 0) return false;
+    this.state.devices.splice(idx, 1);
+    this.state.automations = this.state.automations.filter(
+      (a) => a.action.deviceId !== id && (!a.trigger.deviceId || a.trigger.deviceId !== id)
+    );
+    this.save();
+    try {
+      fs.unlinkSync(path.join(HISTORY_DIR, id + '.jsonl'));
+    } catch (_) {}
+    return true;
+  }
+
+  touchDevice(id, payload) {
+    const dev = this.getDevice(id);
+    if (!dev) return null;
+    dev.lastSeen = Date.now();
+    dev.lastPayload = String(payload).slice(0, 200);
+    this.save();
+    return dev;
+  }
+
+  historyFile(id) {
+    return path.join(HISTORY_DIR, id + '.jsonl');
+  }
+
+  appendEvent(id, event) {
+    const line = JSON.stringify(event) + '\n';
+    try {
+      fs.appendFileSync(this.historyFile(id), line);
+    } catch (e) {
+      console.error('[store] append history failed:', e.message);
+    }
+  }
+
+  setDeviceState(id, state, source = 'mqtt', note = '') {
+    const dev = this.getDevice(id);
+    if (!dev) return null;
+    const changed = dev.state !== state;
+    dev.state = state;
+    if (changed) {
+      this.appendEvent(id, { t: Date.now(), s: state, src: source, note: note || '', p: dev.lastPayload });
+    }
+    this.save();
+    return { device: dev, changed };
+  }
+
+  readHistory(id, days = RETAIN_DAYS) {
+    const file = this.historyFile(id);
+    if (!fs.existsSync(file)) return [];
+    const cutoff = Date.now() - days * 86400000;
+    const out = [];
+    let text = '';
+    try {
+      text = fs.readFileSync(file, 'utf8');
+    } catch (_) {
+      return [];
+    }
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      try {
+        const ev = JSON.parse(line);
+        if (ev && ev.t > cutoff) out.push(ev);
+      } catch (_) {}
+    }
+    out.sort((a, b) => a.t - b.t);
+    return out;
+  }
+
+  prune() {
+    const cutoff = Date.now() - RETAIN_DAYS * 86400000;
+    let removed = 0;
+    try {
+      for (const f of fs.readdirSync(HISTORY_DIR)) {
+        if (!f.endsWith('.jsonl')) continue;
+        const file = path.join(HISTORY_DIR, f);
+        const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+        const keep = [];
+        for (const line of lines) {
+          try {
+            const ev = JSON.parse(line);
+            if (ev.t >= cutoff) keep.push(line);
+            else removed++;
+          } catch (_) {}
+        }
+        if (keep.length !== lines.length) fs.writeFileSync(file, keep.join('\n') + (keep.length ? '\n' : ''));
+      }
+    } catch (e) {
+      console.error('[store] prune failed:', e.message);
+    }
+    if (removed) console.log(`[store] 清理过期执行记录 ${removed} 条`);
+  }
+
+  getAutomation(id) {
+    return this.state.automations.find((a) => a.id === id) || null;
+  }
+
+  addAutomation(input) {
+    const a = this.normalizeAutomation(Object.assign({ id: uid(10), createdAt: Date.now() }, input));
+    this.state.automations.push(a);
+    this.save();
+    return a;
+  }
+
+  updateAutomation(id, input) {
+    const idx = this.state.automations.findIndex((a) => a.id === id);
+    if (idx < 0) return null;
+    const merged = this.normalizeAutomation(Object.assign({}, this.state.automations[idx], input, { id }));
+    this.state.automations[idx] = merged;
+    this.save();
+    return merged;
+  }
+
+  normalizeAutomation(a) {
+    const trig = a.trigger || {};
+    const trigger = { type: trig.type === 'countdown' || trig.type === 'condition' ? trig.type : 'time' };
+    if (trigger.type === 'time') {
+      trigger.at = /^\d{1,2}:\d{2}$/.test(trig.at || '') ? trig.at : '07:00';
+      trigger.days = Array.isArray(trig.days) ? trig.days.map(Number).filter((d) => d >= 0 && d <= 6) : [];
+    } else if (trigger.type === 'countdown') {
+      trigger.seconds = Math.min(7 * 86400, Math.max(1, Number(trig.seconds) || 60));
+      trigger.repeat = !!trig.repeat;
+    } else {
+      trigger.deviceId = String(trig.deviceId || '');
+      trigger.state = trig.state === 'off' ? 'off' : 'on';
+      trigger.delaySec = Math.min(86400, Math.max(0, Number(trig.delaySec) || 0));
+    }
+    const act = a.action || {};
+    return {
+      id: a.id,
+      name: String(a.name || '').trim() || '未命名自动化',
+      enabled: a.enabled !== false,
+      trigger,
+      action: {
+        deviceId: String(act.deviceId || ''),
+        command: ['on', 'off', 'toggle'].includes(act.command) ? act.command : 'on',
+      },
+      createdAt: a.createdAt || Date.now(),
+      updatedAt: Date.now(),
+      lastRun: Number(a.lastRun) || 0,
+      nextRun: Number(a.nextRun) || 0,
+    };
+  }
+
+  deleteAutomation(id) {
+    const idx = this.state.automations.findIndex((a) => a.id === id);
+    if (idx < 0) return false;
+    this.state.automations.splice(idx, 1);
+    this.save();
+    return true;
+  }
+}
+
+module.exports = { Store, DATA_DIR, RETAIN_DAYS, defaultConfig, normalizeConfig, uid };
