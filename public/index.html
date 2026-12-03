@@ -39,8 +39,8 @@
       <div class="empty" id="listEmpty" hidden>
         <div class="empty-icon">📡</div>
         <p class="empty-title">还没有设备</p>
-        <p class="empty-text">在「我的 → MQTT 服务器」添加你的 broker（可添加多台，每台设备可挂在不同的服务器），收到数据后设备会自动出现在这里，也可以在「设备管理」手动添加。</p>
-        <button class="btn ghost" id="btnGoConfig">去添加服务器</button>
+        <p class="empty-text">在「我的 → 设备管理 → 添加」新增设备，添加时一并填写它自己的 MQTT 服务器地址和主题，保存后就会连上并显示在这里。</p>
+        <button class="btn ghost" id="btnGoDevice">去添加设备</button>
       </div>
       <p class="list-hint">长按设备名称可查看执行记录</p>
     </section>
@@ -72,11 +72,6 @@
       </header>
       <div class="me-list">
         <div class="me-card">
-          <button class="me-row" data-go="config">
-            <span class="me-ico">🔗</span>
-            <span class="me-text"><strong>MQTT 服务器</strong><em id="meConn">未配置</em></span>
-            <span class="chev">›</span>
-          </button>
           <button class="me-row" data-go="devices">
             <span class="me-ico">📱</span>
             <span class="me-text"><strong>设备管理</strong><em id="meDevCount">0 台设备</em></span>
@@ -121,7 +116,6 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="/app.js"></script>
-<script src="/app-servers.js"></script>
 <script src="/app-manage.js"></script>
 <script src="/app-about.js"></script>
 </body>
