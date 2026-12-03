@@ -45,7 +45,7 @@ function durText(ms) {
   return `${m} 分钟`;
 }
 function esc(str) {
-  return String(str == null ? '' : str).replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c]);
+  return String(str == null ? '' : str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
 let toastTimer = null;
