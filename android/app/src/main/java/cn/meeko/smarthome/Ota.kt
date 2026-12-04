@@ -23,18 +23,11 @@ object Ota {
 
     fun currentVersion(): String = BuildConfig.VERSION_NAME
 
-    // 更新包主张由自家服务器提供（国内访问更稳）；连不上再退回 GitHub Releases
+    // 更新包由主服务应用自己托管（同一镜像同一端口，路径 /app/version.json）；连不上再退回 GitHub Releases
     fun otaBase(): String {
         val b = Api.base.trim().trimEnd('/')
-        if (b.isEmpty()) return "http://bm35.cn:35530"
-        return try {
-            val u = java.net.URI(b)
-            val scheme = u.scheme ?: "http"
-            val host = u.host ?: return "http://bm35.cn:35530"
-            "$scheme://$host:35530"
-        } catch (_: Exception) {
-            "http://bm35.cn:35530"
-        }
+        if (b.isEmpty()) return "http://bm35.cn:8899/app"
+        return if (b.endsWith("/app")) b else "$b/app"
     }
 
     suspend fun check(): Info? {
