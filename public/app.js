@@ -230,6 +230,20 @@ function handleEvent(e) {
       scheduleRender();
       break;
     }
+    case 'ev-conn': {
+      const d = S.devices.find((x) => x.id === e.deviceId);
+      if (d) {
+        d.evStatus = e.status;
+        d.ev = Object.assign({}, d.ev || {}, { status: e.status, error: e.error || '' });
+        d.online = e.status === 'connected';
+      }
+      scheduleRender();
+      break;
+    }
+    case 'ev-state':
+    case 'ev-action':
+      scheduleRender();
+      break;
     case 'devices':
       refreshDevices();
       break;

@@ -20,6 +20,11 @@ function brokerStatusOf(broker) {
 }
 
 function isOnline(d) {
+  // 电动车设备：后台会话已连接就是绿；断开/失败是红
+  if (d.kind === 'ev') {
+    const st = d.evStatus || (d.ev && d.ev.status) || (d.online ? 'connected' : 'idle');
+    return st === 'connected';
+  }
   const broker = (S.brokers || []).find((b) => b.id === d.brokerId);
   if (broker && brokerStatusOf(broker) === 'connected') return true;
   if (d.brokerStatus === 'connected') return true;
@@ -56,10 +61,14 @@ function renderDevices() {
       const st = d.state;
       const stateTxt = st === 'on' ? '已打开' : st === 'off' ? '已关闭' : '未知';
       const stateCls = st === 'on' ? 'on' : st === 'off' ? 'off' : '';
+      const isEv = d.kind === 'ev';
+      const subline = isEv
+        ? '电动车 · ' + (d.ev && d.ev.machineNo ? d.ev.machineNo : '登录后自动识别车辆')
+        : d.stateTopic || '未设置主题';
       return `<div class="dev-row" data-id="${d.id}">
         <div class="dev-left">
           <div class="dev-name ${online ? 'online' : 'offline'}" data-name="${d.id}">${esc(d.name)}</div>
-          <div class="dev-topic">${esc(d.stateTopic || '未设置主题')}</div>
+          <div class="dev-topic">${esc(subline)}</div>
         </div>
         <div class="dev-state ${stateCls}">${stateTxt}</div>
         <div class="dev-actions">
@@ -74,7 +83,10 @@ function renderDevices() {
     const id = el.getAttribute('data-name');
     bindLongPress(el, () => {
       const dev = S.devices.find((x) => x.id === id);
-      if (dev) openHistory(dev);
+      if (!dev) return;
+      // MQTT 设备长按看执行记录；电动车长按进车辆页（寻车 / 鞍座锁 / 位置地图）
+      if (dev.kind === 'ev') openEv(dev);
+      else openHistory(dev);
     });
   });
 
@@ -93,7 +105,9 @@ async function sendCommand(id, cmd, btn) {
     const d = S.devices.find((x) => x.id === id);
     if (d && r.device) Object.assign(d, r.device);
     renderDevices();
-    toast(cmd === 'on' ? '已发送打开指令' : '已发送关闭指令');
+    const isEv = d && d.kind === 'ev';
+    if (isEv) toast(cmd === 'on' ? '已下发启动指令' : '已下发加锁指令');
+    else toast(cmd === 'on' ? '已发送打开指令' : '已发送关闭指令');
   } catch (e) {
     toast(e.message || '发送失败');
   } finally {
