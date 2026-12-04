@@ -57,3 +57,35 @@ async function openAbout() {
     }
   });
 }
+
+/* ================= tab & routing ================= */
+function switchTab(tab) {
+  S.currentTab = tab;
+  closeAllSheets();
+  $$('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + tab));
+  $$('.tab').forEach((t) => t.classList.toggle('active', t.getAttribute('data-tab') === tab));
+}
+$$('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.getAttribute('data-tab'))));
+
+$$('.me-row[data-go]').forEach((r) =>
+  r.addEventListener('click', () => {
+    const go = r.getAttribute('data-go');
+    if (go === 'devices') openDeviceManage();
+    else if (go === 'automations') openAutomationManage();
+    else if (go === 'logs') openLogs();
+    else if (go === 'api') openApiDoc();
+    else if (go === 'pwd') openChangePassword();
+    else if (go === 'about') openAbout();
+  })
+);
+$('#btnAddAuto').addEventListener('click', () => openAutomationForm(null));
+$('#btnGoDevice').addEventListener('click', () => openDeviceManage());
+const pillConn = $('#connPill');
+if (pillConn) pillConn.addEventListener('click', () => openDeviceManage());
+
+/* 隐藏时暂停轮询（省电） */
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshAll();
+});
+
+checkAuth();
