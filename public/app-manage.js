@@ -9,7 +9,7 @@ async function openDeviceManage() {
 
 function renderDeviceManageList(view) {
   if (!S.devices.length) {
-    view.body.innerHTML = `<div class="empty"><div class="empty-icon">📱</div><p class="empty-title">还没有设备</p><p class="empty-text">点击右上角「添加」手动新增，或在列表页等待主题数据自动发现。</p></div>`;
+    view.body.innerHTML = `<div class="empty"><div class="empty-icon">📱</div><p class="empty-title">还没有设备</p><p class="empty-text">点击右上角的「添加」手动新增一台设备（每台设备都填它自己的 MQTT 服务器）。</p></div>`;
     return;
   }
   view.body.innerHTML =
@@ -17,14 +17,14 @@ function renderDeviceManageList(view) {
     S.devices
       .map(
         (d) => `<div class="me-row" style="cursor:default">
-        <span class="me-text"><strong>${esc(d.name)}${d.source === 'auto' ? '<span class="badge auto">自动发现</span>' : ''}</strong>
+        <span class="me-text"><strong>${esc(d.name)}</strong>
         <em>${esc(d.stateTopic)}${d.cmdTopic ? ' → ' + esc(d.cmdTopic) : ''}</em></span>
         <button class="head-btn" data-edit="${d.id}">编辑</button>
         <button class="head-btn" data-del="${d.id}" style="color:var(--red)">删除</button>
       </div>`
       )
       .join('') +
-    `</div><p class="note">自动发现的设备会以主题最后一段命名。删除设备会同时删除其执行记录和关联自动化。</p>`;
+    `</div><p class="note">删除设备会同时删除它的执行记录和关联自动化。</p>`;
 
   $$('[data-edit]', view.body).forEach((b) =>
     b.addEventListener('click', async () => {
