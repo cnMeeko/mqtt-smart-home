@@ -52,19 +52,45 @@ const app = express();
 app.set('trust proxy', true);
 app.use(express.json({ limit: '1mb' }));
 
-// 轻量访问口令（可选，设置 ACCESS_PASSWORD 后生效）
+// 轻量访问口令（口令可在 App 内修改，存 data/auth.json，优先于环境变量）
+function currentPassword() {
+  return store.getPassword();
+}
+
 app.use((req, res, next) => {
-  if (!ACCESS_PASSWORD) return next();
+  const pwd = currentPassword();
+  if (!pwd) return next();
   if (!req.path.startsWith('/api')) return next();
   if (req.path === '/api/auth') return next();
   const token = req.get('x-token') || req.query.token;
-  if (token === ACCESS_PASSWORD) return next();
+  if (token === pwd) return next();
   return res.status(401).json({ error: '未授权', needAuth: true });
 });
 
 app.get('/api/auth', (req, res) => {
+  const pwd = currentPassword();
   const token = req.get('x-token') || req.query.token;
-  res.json({ ok: true, needAuth: !!ACCESS_PASSWORD, authorized: !ACCESS_PASSWORD || token === ACCESS_PASSWORD });
+  res.json({ ok: true, needAuth: !!pwd, authorized: !pwd || token === pwd });
+});
+
+// 修改访问口令（旧口令 + 新口令 + 确认新口令）
+app.post('/api/auth/password', (req, res) => {
+  const body = req.body || {};
+  const oldPassword = String(body.oldPassword || '');
+  const newPassword = String(body.newPassword || '');
+  const confirmPassword = String(body.confirmPassword || body.newPassword || '');
+  const pwd = currentPassword();
+  if (pwd && oldPassword !== pwd) return bad(res, '旧口令不正确', 400);
+  if (newPassword.trim().length < 4) return bad(res, '新口令至少 4 位');
+  if (newPassword.length > 64) return bad(res, '新口令最多 64 位');
+  if (newPassword !== confirmPassword) return bad(res, '两次输入的新口令不一致');
+  try {
+    store.setPassword(newPassword);
+    logBook.add('system', '访问口令已修改');
+    res.json({ ok: true, password: newPassword });
+  } catch (e) {
+    return bad(res, e.message, 500);
+  }
 });
 
 // ---------------- SSE ----------------
@@ -137,10 +163,8 @@ function decorateDevice(d) {
 }
 
 function allDevices() {
-  return store.devices
-    .slice()
-    .sort((a, b) => a.createdAt - b.createdAt)
-    .map(decorateDevice);
+  // 按设备自己的排序值（order）输出，列表顺序与「设备管理」里排的一致
+  return store.devices.slice().map(decorateDevice);
 }
 
 function allAutomations() {
@@ -348,6 +372,17 @@ app.get('/api/devices/:id/history', (req, res) => {
   });
 });
 
+// 设备排序：上移 / 下移一位
+app.post('/api/devices/:id/move', (req, res) => {
+  const dir = String((req.body || {}).dir || '');
+  if (dir !== 'up' && dir !== 'down') return bad(res, '排序方向不合法');
+  if (!store.getDevice(req.params.id)) return bad(res, '设备不存在', 404);
+  const list = store.moveDevice(req.params.id, dir);
+  if (!list) return bad(res, '设备不存在', 404);
+  bus.emit('event', { type: 'devices' });
+  res.json({ ok: true, devices: allDevices() });
+});
+
 app.post('/api/devices/:id/command', async (req, res) => {
   const dev = store.getDevice(req.params.id);
   if (!dev) return bad(res, '设备不存在', 404);
@@ -502,16 +537,16 @@ async function fetchAtom(pathname) {
 
 function parseAtom(xml) {
   const out = [];
-  const re = /<entry>([\s\S]*?)<\/entry>/g;
+  const re = /<entry>([\\s\\S]*?)<\\/entry>/g;
   let m;
   while ((m = re.exec(xml))) {
     const chunk = m[1];
-    const id = (chunk.match(/<id>([^<]+)<\/id>/) || [])[1] || '';
-    const title = decodeXml((chunk.match(/<title>([^<]*)<\/title>/) || [])[1] || '');
-    const updated = (chunk.match(/<updated>([^<]+)<\/updated>/) || [])[1] || '';
+    const id = (chunk.match(/<id>([^<]+)<\\/id>/) || [])[1] || '';
+    const title = decodeXml((chunk.match(/<title>([^<]*)<\\/title>/) || [])[1] || '');
+    const updated = (chunk.match(/<updated>([^<]+)<\\/updated>/) || [])[1] || '';
     const link = (chunk.match(/<link[^>]+href="([^"]+)"/) || [])[1] || '';
-    const sha = (id.match(/Commit\/([0-9a-f]{7,40})/) || [])[1] || '';
-    const tag = (link.match(/\/releases\/tag\/([^/]+)$/) || [])[1] || '';
+    const sha = (id.match(/Commit\\/([0-9a-f]{7,40})/) || [])[1] || '';
+    const tag = (link.match(/\\/releases\\/tag\\/([^/]+)$/) || [])[1] || '';
     out.push({ sha, title, updated, link, tag });
   }
   return out;
@@ -540,7 +575,7 @@ app.get('/api/update/check', async (req, res) => {
       revision: BUILD_REVISION ? BUILD_REVISION.slice(0, 7) : '',
       latest: release ? String(release.tag).replace(/^v/, '') : head.sha ? 'main@' + head.sha.slice(0, 7) : '',
       hasUpdate,
-      name: String(release ? release.title : head.title || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+      name: String(release ? release.title : head.title || '').replace(/\\s+/g, ' ').trim().slice(0, 120),
       publishedAt: release ? release.updated : head.updated || '',
       htmlUrl: release ? release.link : head.link || `https://github.com/${GH_REPO}`,
       repo: GH_REPO,
