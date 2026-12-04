@@ -7,6 +7,7 @@ const EventsEmitter = require('events');
 
 const { Store, RETAIN_DAYS } = require('./store');
 const { MqttService } = require('./mqtt');
+const { EvService } = require('./ev');
 const { AutomationEngine, nextTimeRun, DAY_NAMES } = require('./automation');
 const { LogBook } = require('./log');
 
@@ -26,7 +27,15 @@ const logBook = new LogBook(store, bus);
 logBook.init();
 
 const mqttService = new MqttService(store, bus);
-const engine = new AutomationEngine(store, mqttService, bus);
+const evService = new EvService(store, bus);
+// 自动化下发时按设备类型分流：MQTT 设备走 MQTT，电动车设备走电动车后台
+const commander = {
+  command(device, cmd, source, note) {
+    if (device && device.kind === 'ev') return evService.command(device, cmd, source, note);
+    return mqttService.command(device, cmd, source, note);
+  },
+};
+const engine = new AutomationEngine(store, commander, bus);
 
 // 状态变化 → 条件型自动化
 bus.on('event', (e) => {
@@ -36,6 +45,7 @@ bus.on('event', (e) => {
 });
 
 mqttService.start();
+evService.start();
 engine.start();
 
 const app = express();
@@ -98,6 +108,20 @@ function linkStatus(broker) {
 }
 
 function decorateDevice(d) {
+  // 电动车设备：这台设备自己的后台会话登录成功且在轮询中 = 已连接（绿）
+  if (d.kind === 'ev') {
+    const ev = evService.snapshotOf(d.id);
+    const st = ev ? ev.status : 'idle';
+    return Object.assign({}, d, {
+      online: st === 'connected',
+      brokerStatus: st,
+      brokerName: '',
+      brokerHost: '电动车后台',
+      evStatus: st,
+      evError: (ev && ev.error) || '',
+      ev: ev || null,
+    });
+  }
   const broker = store.brokerOfDevice(d);
   const timeout = ((broker && broker.enabled ? broker.offlineTimeoutSec : 180) || 180) * 1000;
   // 每台设备独立连接：连接在=在线（绿），连接断开/报错=离线（红）；最近有消息也算在线
@@ -108,6 +132,7 @@ function decorateDevice(d) {
     brokerStatus: linkStatus(broker),
     brokerName: broker ? broker.name : '',
     brokerHost: broker ? `${broker.host}:${broker.port}` : '',
+    kind: 'mqtt',
   });
 }
 
@@ -251,23 +276,47 @@ function brokerTakenBy(brokerId, selfId) {
 
 app.post('/api/devices', (req, res) => {
   const body = req.body || {};
+  const kind = body.kind === 'ev' ? 'ev' : 'mqtt';
   if (!String(body.name || '').trim()) return bad(res, '设备名称不能为空');
-  if (!String(body.stateTopic || '').trim()) return bad(res, '状态主题不能为空');
-  if (body.brokerId && !store.getBroker(body.brokerId)) return bad(res, '所选 MQTT 服务器不存在');
-  const taken = brokerTakenBy(body.brokerId, null);
-  if (taken) return bad(res, `这台服务器已被「${taken.name}」占用，每台设备必须用自己独立的服务器连接`);
-  const dev = store.addDevice(body);
+  if (kind === 'ev') {
+    if (!String(body.evAccount || '').trim()) return bad(res, '请填写电动车账号');
+    if (!String(body.evPassword || '')) return bad(res, '请填写电动车密码');
+  } else {
+    if (!String(body.stateTopic || '').trim()) return bad(res, '状态主题不能为空');
+    if (body.brokerId && !store.getBroker(body.brokerId)) return bad(res, '所选 MQTT 服务器不存在');
+    const taken = brokerTakenBy(body.brokerId, null);
+    if (taken) return bad(res, `这台服务器已被「${taken.name}」占用，每台设备必须用自己独立的服务器连接`);
+  }
+  const dev = store.addDevice(Object.assign({}, body, { kind }));
+  if (kind === 'ev') {
+    evService.syncLinks();
+    const link = evService.linkOf(dev.id);
+    if (link) link.start();
+  }
   bus.emit('event', { type: 'devices' });
   res.json({ device: decorateDevice(dev) });
 });
 
 app.put('/api/devices/:id', (req, res) => {
   const body = req.body || {};
-  if (body.brokerId && !store.getBroker(body.brokerId)) return bad(res, '所选 MQTT 服务器不存在');
-  const taken = brokerTakenBy(body.brokerId, req.params.id);
-  if (taken) return bad(res, `这台服务器已被「${taken.name}」占用，每台设备必须用自己独立的服务器连接`);
-  const dev = store.updateDevice(req.params.id, body);
+  const prev = store.getDevice(req.params.id);
+  if (!prev) return bad(res, '设备不存在', 404);
+  const kind = body.kind === 'ev' ? 'ev' : body.kind === 'mqtt' ? 'mqtt' : prev.kind || 'mqtt';
+  if (kind === 'ev') {
+    if (body.evAccount !== undefined && !String(body.evAccount || '').trim()) return bad(res, '请填写电动车账号');
+    if (body.evPassword !== undefined && !String(body.evPassword || '')) return bad(res, '请填写电动车密码');
+  } else {
+    if (body.brokerId && !store.getBroker(body.brokerId)) return bad(res, '所选 MQTT 服务器不存在');
+    const taken = brokerTakenBy(body.brokerId, req.params.id);
+    if (taken) return bad(res, `这台服务器已被「${taken.name}」占用，每台设备必须用自己独立的服务器连接`);
+  }
+  const dev = store.updateDevice(req.params.id, Object.assign({}, body, { kind }));
   if (!dev) return bad(res, '设备不存在', 404);
+  evService.syncLinks();
+  if (kind === 'ev') {
+    const link = evService.linkOf(dev.id);
+    if (link && link.status === 'idle') link.start();
+  }
   bus.emit('event', { type: 'devices' });
   res.json({ device: decorateDevice(dev) });
 });
@@ -275,6 +324,8 @@ app.put('/api/devices/:id', (req, res) => {
 app.delete('/api/devices/:id', (req, res) => {
   const ok = store.deleteDevice(req.params.id);
   if (!ok) return bad(res, '设备不存在', 404);
+  evService.syncLinks();
+  brokerList();
   bus.emit('event', { type: 'devices' });
   res.json({ ok: true });
 });
@@ -303,8 +354,42 @@ app.post('/api/devices/:id/command', async (req, res) => {
   let command = String((req.body || {}).command || '');
   if (!['on', 'off', 'toggle'].includes(command)) return bad(res, '指令不合法');
   try {
-    const result = await mqttService.command(dev, command, 'manual', '手机端操作');
-    res.json({ ok: true, state: result.state, device: decorateDevice(store.getDevice(dev.id)) });
+    const result = await commander.command(dev, command, 'manual', '手机端操作');
+    res.json({
+      ok: true,
+      state: result.state,
+      action: result.action || '',
+      device: decorateDevice(store.getDevice(dev.id)),
+    });
+  } catch (e) {
+    return bad(res, e.message, 502);
+  }
+});
+
+// ---------------- 电动车（智能电动车后台） ----------------
+app.get('/api/devices/:id/ev', (req, res) => {
+  const dev = store.getDevice(req.params.id);
+  if (!dev) return bad(res, '设备不存在', 404);
+  if (dev.kind !== 'ev') return bad(res, '这台设备不是电动车', 400);
+  res.json({ device: decorateDevice(dev), ev: evService.snapshotOf(dev.id) });
+});
+
+app.post('/api/devices/:id/ev/command', async (req, res) => {
+  const dev = store.getDevice(req.params.id);
+  if (!dev) return bad(res, '设备不存在', 404);
+  if (dev.kind !== 'ev') return bad(res, '这台设备不是电动车', 400);
+  const action = String((req.body || {}).action || '');
+  if (!['find', 'saddle', 'saddleLock', 'saddleUnlock', 'lock', 'unlock', 'start'].includes(action)) {
+    return bad(res, '不支持的指令');
+  }
+  try {
+    const result = await evService.command(dev, action, 'manual', '手机端操作');
+    res.json({
+      ok: true,
+      action: result.action || '',
+      ev: evService.snapshotOf(dev.id),
+      device: decorateDevice(store.getDevice(dev.id)),
+    });
   } catch (e) {
     return bad(res, e.message, 502);
   }
@@ -493,6 +578,7 @@ function shutdown(sig) {
   try {
     store.saveNow();
     mqttService.stop();
+    evService.stop();
     engine.stop();
   } catch (_) {}
   server.close(() => process.exit(0));
