@@ -37,14 +37,24 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Attach Android APK into image（可选）
+      - name: Attach Android APK into image
         run: |
           V="${{ steps.ver.outputs.version }}"
           mkdir -p public/app
           if [ ! -f "public/app/SmartHome-$V.apk" ]; then
-            curl -fsS -m 90 -o "public/app/SmartHome-$V.apk" "http://bm35.cn:8899/app/SmartHome-$V.apk" \
-              && echo "已从线上服务器取回安装包" \
-              || echo "取回安装包失败，镜像内将不含 APK（不影响网页功能）"
+            if curl -fsSL -m 180 -o /tmp/app.apk "http://bm35.cn:8899/app/SmartHome-$V.apk"; then
+              SIZE=$(wc -c < /tmp/app.apk)
+              if [ "$(head -c 2 /tmp/app.apk)" = "PK" ] && [ "$SIZE" -gt 4000000 ]; then
+                mv /tmp/app.apk "public/app/SmartHome-$V.apk"
+                echo "已从线上服务器取回安装包（$SIZE 字节）"
+              else
+                echo "::error::下载到的不是有效 APK（$SIZE 字节）"
+                exit 1
+              fi
+            else
+              echo "::error::从 bm35.cn 取回安装包失败"
+              exit 1
+            fi
           fi
           ls -l public/app
 
