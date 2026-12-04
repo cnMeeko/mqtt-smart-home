@@ -21,8 +21,8 @@ const LEGACY_OFF = '{"cmd":"off"}';
 function normPayload(p, fallback) {
   if (p === undefined || p === null || p === '') return fallback;
   const s = String(p);
-  if (s.replace(/\\s+/g, '') === LEGACY_ON.replace(/\\s+/g, '')) return 'on';
-  if (s.replace(/\\s+/g, '') === LEGACY_OFF.replace(/\\s+/g, '')) return 'off';
+  if (s.replace(/\s+/g, '') === LEGACY_ON.replace(/\s+/g, '')) return 'on';
+  if (s.replace(/\s+/g, '') === LEGACY_OFF.replace(/\s+/g, '')) return 'off';
   return s;
 }
 
@@ -304,7 +304,7 @@ class Store {
     // 常见约定：<前缀>/<设备key>/state → 指令主题 <前缀>/<设备key>/set
     const segs = topic.split('/').filter(Boolean);
     const last = (segs[segs.length - 1] || '').toLowerCase();
-    const cmdBase = (broker.publishTopic || 'doubao-home/cmd').replace(/\\/+$/, '');
+    const cmdBase = (broker.publishTopic || 'doubao-home/cmd').replace(/\/+$/, '');
     const suffix = ['state', 'status', 'power', 'switch', 'relay'].includes(last);
     let key = segs[segs.length - 1] || topic;
     let cmdTopic;
