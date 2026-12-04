@@ -7,11 +7,26 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <title>MQTT 智能家居</title>
-<link rel="stylesheet" href="/style.css?v=1.2.4" />
+<link rel="stylesheet" href="/style.css?v=1.2.5" />
 <style>
-  /* 列表卡片之间收紧间距 */
+  /* 三个页面统一：标题下方、卡片之间、卡片内部都收紧 */
+  .topbar { padding-bottom: 8px; }
+  /* 列表 */
   .device-list { gap: 6px; margin-top: 2px; }
   .dev-row { padding: 10px 12px; }
+  /* 自动化 */
+  .auto-list { gap: 8px; margin-top: 2px; }
+  .auto-card { padding: 12px; }
+  .auto-flow { margin-top: 8px; }
+  .auto-next { margin-top: 6px; font-size: 11.5px; }
+  .auto-ops { gap: 7px; margin-top: 10px; }
+  .auto-ops button { height: 32px; font-size: 12.5px; }
+  /* 我的 */
+  .me-list { gap: 10px; margin-top: 2px; }
+  .me-row { padding: 12px 13px; gap: 10px; }
+  .me-ico { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; }
+  .me-text strong { font-size: 15px; }
+  .me-foot { padding: 2px 0 8px; }
   /* 日志 */
   .log-wrap .log-list { display: flex; flex-direction: column; gap: 2px; }
   .log-row { display: grid; grid-template-columns: 10px minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 7px 2px; border-bottom: 1px solid rgba(0,0,0,0.05); }
@@ -69,7 +84,7 @@
         <div class="empty-icon">⚡</div>
         <p class="empty-title">还没有自动化</p>
         <p class="empty-text">可以按时间（每天 07:30）、倒计时，或「某设备打开后」触发另一个设备动作。</p>
-        </div>
+      </div>
       <button class="fab" id="btnAddAuto" type="button" aria-label="添加自动化">＋</button>
     </section>
 
@@ -131,12 +146,12 @@
 <div id="stack" class="stack"></div>
 <div id="toast" class="toast" hidden></div>
 
-<script src="/app.js?v=1.2.4"></script>
-<script src="/app-view.js?v=1.2.4"></script>
-<script src="/app-sheet.js?v=1.2.4"></script>
-<script src="/app-manage.js?v=1.2.4"></script>
-<script src="/app-automation.js?v=1.2.4"></script>
-<script src="/app-log.js?v=1.2.4"></script>
-<script src="/app-about.js?v=1.2.4"></script>
+<script src="/app.js?v=1.2.5"></script>
+<script src="/app-view.js?v=1.2.5"></script>
+<script src="/app-sheet.js?v=1.2.5"></script>
+<script src="/app-manage.js?v=1.2.5"></script>
+<script src="/app-automation.js?v=1.2.5"></script>
+<script src="/app-log.js?v=1.2.5"></script>
+<script src="/app-about.js?v=1.2.5"></script>
 </body>
 </html>
