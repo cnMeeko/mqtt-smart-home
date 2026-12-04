@@ -124,7 +124,23 @@ $('#loginPwd').addEventListener('keydown', (e) => {
 async function start() {
   await refreshAll();
   connectSSE();
-  setInterval(() => renderDevices(), 20000);
+  // 每秒刷新在线状态：主题上有消息就绿，超时无消息就恢复灰色
+  setInterval(() => {
+    let changed = false;
+    (S.devices || []).forEach((d) => {
+      const byTime = d.lastSeen > 0 && Date.now() - d.lastSeen <= onlineWindow(d);
+      if (typeof d.online === 'boolean' && d.online !== byTime) {
+        d.online = byTime;
+        changed = true;
+      }
+    });
+    if (changed) renderDevices();
+  }, 1000);
+}
+
+function onlineWindow(d) {
+  const broker = (S.brokers || []).find((b) => b.id === d.brokerId) || S.config || {};
+  return (broker.offlineTimeoutSec || 180) * 1000;
 }
 
 async function refreshAll() {
@@ -200,6 +216,7 @@ function handleEvent(e) {
       if (d) {
         d.state = e.state;
         d.lastSeen = Date.now();
+        d.online = true;
       }
       scheduleRender();
       if (S.openHistoryId === e.id) reloadHistory(e.id);
@@ -207,7 +224,10 @@ function handleEvent(e) {
     }
     case 'device-seen': {
       const d = S.devices.find((x) => x.id === e.id);
-      if (d) d.lastSeen = Date.now();
+      if (d) {
+        d.lastSeen = Date.now();
+        d.online = true;
+      }
       scheduleRender();
       break;
     }
