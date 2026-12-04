@@ -22,34 +22,15 @@ function isOnline(d) {
 const PILL_TEXT = { idle: '未连接', connecting: '连接中', connected: '已连接', disconnected: '已断开', error: '连接错误' };
 
 function renderPill() {
+  // 列表页不再展示 MQTT 服务器连接状态（连接情况在「我的」页查看）
   const pill = $('#connPill');
+  if (!pill) return;
   const m = S.mqtt || {};
   const st = m.status || 'idle';
-  const total = m.total !== undefined ? m.total : (S.brokers || []).length;
-  const ok = m.connectedCount !== undefined ? m.connectedCount : st === 'connected' ? total : 0;
   pill.className = 'pill ' + st;
-  pill.textContent = total > 1 && st === 'connected' ? `已连接 ${ok}/${total}` : PILL_TEXT[st] || '未连接';
-  const sub = $('#listSub');
-  const devs = (S.devices || []).length;
-  if (!total) {
-    sub.textContent = '还没有添加设备';
-    return;
-  }
-  if (total > 1) {
-    sub.textContent = `${ok}/${total} 台在线 · ${devs} 台设备`;
-    return;
-  }
-  const cfg = (S.brokers || [])[0] || S.config || {};
-  if (st === 'connected') {
-    sub.textContent = `已连接 ${cfg.host}:${cfg.port} · 订阅 ${cfg.subscribeTopic}`;
-  } else if (st === 'connecting') {
-    sub.textContent = `正在连接 ${cfg.host || ''}:${cfg.port || ''}…`;
-  } else if (st === 'error' || st === 'disconnected') {
-    sub.textContent = m.error || '连接已断开，自动重连中…';
-  } else {
-    sub.textContent = '尚未连接 MQTT 服务器';
-  }
+  pill.textContent = PILL_TEXT[st] || '';
 }
+
 /* ================= 列表 ================= */
 function renderDevices() {
   const list = $('#deviceList');
