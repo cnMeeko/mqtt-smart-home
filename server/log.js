@@ -66,6 +66,31 @@ class LogBook {
       this.add(st === 'error' ? 'conn-err' : 'conn', `${b.name || '服务器'} ${word}${b.error ? '（' + b.error + '）' : ''}`);
       return;
     }
+    if (e.type === 'ev-conn') {
+      const d = this.store.getDevice(e.deviceId);
+      if (!d) return;
+      const key = 'ev:' + d.id;
+      const prev = this.lastStatus.get(key);
+      this.lastStatus.set(key, e.status);
+      if (prev === e.status) return;
+      if (e.status === 'connecting' || e.status === 'idle') return;
+      if (e.status === 'connected') {
+        this.errLoggedAt.delete(key);
+        this.add('conn-ok', `「${d.name}」电动车后台已连接`, { deviceId: d.id });
+        return;
+      }
+      const lastErr = this.errLoggedAt.get(key) || 0;
+      if (prev !== 'connected' && Date.now() - lastErr < 5 * 60 * 1000) return;
+      this.errLoggedAt.set(key, Date.now());
+      this.add('conn-err', `「${d.name}」电动车后台连接失败${e.error ? '（' + e.error + '）' : ''}`, { deviceId: d.id });
+      return;
+    }
+    if (e.type === 'ev-action') {
+      const d = this.store.getDevice(e.deviceId);
+      if (!d) return;
+      this.add('state', `「${d.name}」${e.action || '指令'}已下发 · 手机端`, { deviceId: d.id });
+      return;
+    }
     if (e.type === 'device') {
       const d = this.store.getDevice(e.id);
       if (!d) return;
