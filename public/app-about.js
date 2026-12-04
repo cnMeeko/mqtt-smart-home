@@ -72,6 +72,7 @@ $$('.me-row[data-go]').forEach((r) =>
     const go = r.getAttribute('data-go');
     if (go === 'devices') openDeviceManage();
     else if (go === 'automations') openAutomationManage();
+    else if (go === 'logs') openLogs();
     else if (go === 'about') openAbout();
   })
 );
