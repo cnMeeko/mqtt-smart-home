@@ -26,17 +26,30 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Install SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          echo "sdk root: $ANDROID_SDK_ROOT / $ANDROID_HOME"
+
       - name: Restore signing keystore
         run: |
           if [ -f android/keystore.b64 ]; then
             base64 -d android/keystore.b64 > android/keystore.jks
-            echo "keystore restored"
+            echo "keystore restored: $(wc -c < android/keystore.jks) bytes"
+          else
+            echo "no keystore.b64, release will be unsigned"
           fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.7'
+
+      - name: Show toolchain
+        run: |
+          java -version 2>&1 | head -3
+          gradle --version | head -6
 
       - name: Read version
         id: ver
@@ -50,7 +63,20 @@ jobs:
         env:
           KS_PASS: smart2026
           KS_ALIAS: smarthome
-        run: gradle assembleRelease --no-daemon --console=plain --stacktrace
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --console=plain 2>&1 | tee build.log
+
+      - name: Report build log
+        if: always()
+        run: |
+          {
+            echo "### Gradle 末尾输出"
+            echo '```'
+            tail -n 60 android/build.log 2>/dev/null || echo "no build.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          ls -l android/app/build/outputs/apk/release/ 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Collect APK
         run: |
@@ -58,7 +84,14 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk "out/SmartHome-${{ steps.ver.outputs.version }}.apk"
           ls -l out
 
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartHome-${{ steps.ver.outputs.version }}
+          path: out/*.apk
+
       - name: Publish GitHub Release
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
@@ -69,9 +102,3 @@ jobs:
           fail_on_unmatched_files: true
           draft: false
           prerelease: false
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: SmartHome-${{ steps.ver.outputs.version }}
-          path: out/*.apk
