@@ -116,7 +116,6 @@ fun MeRow(icon: String, title: String, sub: String, onClick: () -> Unit) {
 @Composable
 fun DeviceManageScreen(state: AppState, onBack: () -> Unit, onAdd: () -> Unit, onEdit: (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    val ctx = LocalContext.current
     Column(Modifier.fillMaxSize()) {
         PageHeader("设备管理", "${state.devices.size} 台设备", onBack = onBack, right = {
             TextButton(onClick = onAdd) { Text("添加", color = C.blue) }
@@ -412,7 +411,5 @@ private suspend fun save(
         put("onValue", "on")
         put("offValue", "off")
     }.toString()
-    if (id == null) Api.request("POST", "/api/devices", body2(devBody)) else Api.request("PUT", "/api/devices/$id", devBody)
+    if (id == null) Api.request("POST", "/api/devices", devBody) else Api.request("PUT", "/api/devices/$id", devBody)
 }
-
-private fun body2(s: String): String = s
