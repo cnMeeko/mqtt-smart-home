@@ -277,7 +277,7 @@ fun TabItem(label: String, active: Boolean, onClick: () -> Unit) {
 
 @Composable
 fun LoginScreen(state: AppState, onOk: () -> Unit) {
-    var base by remember { mutableStateOf(Api.base.ifEmpty { "http://bm35.cn:35525" }) }
+    var base by remember { mutableStateOf(Api.base.ifEmpty { "http://bm35.cn:8899" }) }
     var pwd by remember { mutableStateOf(Api.token) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf("") }
