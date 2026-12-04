@@ -12,11 +12,10 @@ function setPill(status) {
   renderPill();
 }
 
+// 在线只看「最近一次收到该主题消息的时间」，不再依赖后端下发的布尔值，避免状态不同步导致颜色不动
 function isOnline(d) {
-  if (typeof d.online === 'boolean') return d.online;
-  const broker = (S.brokers || []).find((b) => b.id === d.brokerId) || S.config || {};
-  const timeout = (broker.offlineTimeoutSec || 180) * 1000;
-  return d.lastSeen > 0 && Date.now() - d.lastSeen <= timeout;
+  if (!(d.lastSeen > 0)) return false;
+  return Date.now() - d.lastSeen <= onlineWindow(d);
 }
 
 const PILL_TEXT = { idle: '未连接', connecting: '连接中', connected: '已连接', disconnected: '已断开', error: '连接错误' };
