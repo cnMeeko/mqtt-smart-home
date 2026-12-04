@@ -12,8 +12,17 @@ function setPill(status) {
   renderPill();
 }
 
-// 在线只看「最近一次收到该主题消息的时间」，不再依赖后端下发的布尔值，避免状态不同步导致颜色不动
+// 每台设备一条独立连接：连接处于 connected 就绿；断开/报错变红；另兼容“最近收到消息算在线”
+function brokerStatusOf(broker) {
+  if (!broker) return 'unknown';
+  const st = broker.status;
+  return (typeof st === 'string' ? st : (st && st.status)) || 'unknown';
+}
+
 function isOnline(d) {
+  const broker = (S.brokers || []).find((b) => b.id === d.brokerId);
+  if (broker && brokerStatusOf(broker) === 'connected') return true;
+  if (d.brokerStatus === 'connected') return true;
   if (!(d.lastSeen > 0)) return false;
   return Date.now() - d.lastSeen <= onlineWindow(d);
 }
@@ -37,10 +46,10 @@ function renderDevices() {
   if (!list) return;
   if (!S.devices.length) {
     list.innerHTML = '';
-    empty.hidden = false;
+    if (empty) empty.hidden = false;
     return;
   }
-  empty.hidden = true;
+  if (empty) empty.hidden = true;
   list.innerHTML = S.devices
     .map((d) => {
       const online = isOnline(d);
