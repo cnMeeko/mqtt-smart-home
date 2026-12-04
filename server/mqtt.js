@@ -150,9 +150,11 @@ class BrokerLink {
 
   handleMessage(topic, payloadStr) {
     const cfg = this.broker;
-    // 忽略自己下发的指令回显（订阅范围通常覆盖了指令主题）
+    // 忽略自己下发的指令回显（订阅范围通常覆盖了指令主题）；
+    // 但单主题协议（状态和指令用同一个主题）不能丢，否则设备永远不会变成在线/已打开
     const isCmdTopic = this.store.devices.some((d) => d.brokerId === this.id && d.cmdTopic && d.cmdTopic === topic);
-    if (isCmdTopic) return;
+    const isStateTopic = this.store.devices.some((d) => d.brokerId === this.id && d.stateTopic && d.stateTopic === topic);
+    if (isCmdTopic && !isStateTopic) return;
     let dev = this.store.findDeviceByTopic(this.id, topic);
     if (!dev) {
       if (!cfg.autoDiscover) return;
