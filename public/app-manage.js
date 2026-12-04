@@ -4,12 +4,20 @@ async function openDeviceManage() {
   await refreshDevices();
   const view = openSheet('设备管理', null, { leftLabel: '返回', rightLabel: '添加', rightClass: 'primary' });
   renderDeviceManageList(view);
-  view.el.querySelector('[data-act="right"]').onclick = () => openDeviceForm(null);
+  view.el.querySelector('[data-act="right"]').onclick = () => openDeviceForm(null, () => renderDeviceManageList(view));
+}
+
+function deviceSubline(d) {
+  if (d.kind === 'ev') {
+    const no = (d.ev && d.ev.machineNo) || d.evMachineNo || '登录后自动识别车辆';
+    return '智能电动车 · ' + no;
+  }
+  return (d.stateTopic || '未设置主题') + (d.cmdTopic ? ' → ' + d.cmdTopic : '');
 }
 
 function renderDeviceManageList(view) {
   if (!S.devices.length) {
-    view.body.innerHTML = `<div class="empty"><div class="empty-icon">📱</div><p class="empty-title">还没有设备</p><p class="empty-text">点击右上角的「添加」手动新增一台设备（每台设备都填它自己的 MQTT 服务器）。</p></div>`;
+    view.body.innerHTML = `<div class="empty"><div class="empty-icon">📱</div><p class="empty-title">还没有设备</p><p class="empty-text">点右上角「添加」：可以加一台普通 MQTT 设备（填它自己的服务器），也可以加一台智能电动车（只填账号密码）。</p></div>`;
     return;
   }
   view.body.innerHTML =
@@ -18,7 +26,7 @@ function renderDeviceManageList(view) {
       .map(
         (d) => `<div class="me-row" style="cursor:default">
         <span class="me-text"><strong>${esc(d.name)}</strong>
-        <em>${esc(d.stateTopic)}${d.cmdTopic ? ' → ' + esc(d.cmdTopic) : ''}</em></span>
+        <em>${esc(deviceSubline(d))}</em></span>
         <button class="head-btn" data-edit="${d.id}">编辑</button>
         <button class="head-btn" data-del="${d.id}" style="color:var(--red)">删除</button>
       </div>`
@@ -37,7 +45,7 @@ function renderDeviceManageList(view) {
       const d = S.devices.find((x) => x.id === id);
       if (!confirm(`确定删除设备「${d ? d.name : ''}」？其执行记录和关联自动化会一并删除。`)) return;
       try {
-        const owned = d && (S.brokers || []).find((x) => x.id === d.brokerId);
+        const owned = d && d.kind !== 'ev' && (S.brokers || []).find((x) => x.id === d.brokerId);
         await api(`/api/devices/${id}`, { method: 'DELETE' });
         if (owned && (owned.deviceCount || 0) <= 1 && (S.brokers || []).length > 1) {
           try {
@@ -54,7 +62,7 @@ function renderDeviceManageList(view) {
   );
 }
 
-// 打开/关闭指令统一展示与发送 on / off（小写）；旧数据里的 {"cmd":"on"} 自动按 on 处理
+// 打开/关闭指令统一显示与发送 on / off（小写）；旧数据里的 {"cmd":"on"} 自动按 on 处理
 function payloadText(p, fallback) {
   if (p === undefined || p === null || p === '') return fallback;
   const compact = String(p).replace(/\s+/g, '');
@@ -64,7 +72,9 @@ function payloadText(p, fallback) {
 }
 
 async function openDeviceForm(id, onSaved) {
-  const dev = id ? S.devices.find((d) => d.id === id) || (await api('/api/devices')).devices.find((d) => d.id === id) : null;
+  const dev = id
+    ? S.devices.find((d) => d.id === id) || (await api('/api/devices')).devices.find((d) => d.id === id)
+    : null;
   const view = openSheet(id ? '编辑设备' : '添加设备', null, { leftLabel: '返回', rightLabel: '保存', rightClass: 'primary' });
   const broker = (dev && (S.brokers || []).find((b) => b.id === dev.brokerId)) || {};
   const server = Object.assign(
@@ -80,53 +90,88 @@ async function openDeviceForm(id, onSaved) {
     },
     broker
   );
+  const kind0 = dev && dev.kind === 'ev' ? 'ev' : 'mqtt';
+
   view.body.innerHTML = `
     <div class="form-card">
-      <div class="field"><label>设备名称</label><input id="fName" value="${esc(dev ? dev.name : '')}" placeholder="客厅灯"/></div>
-      <div class="field"><label>状态主题</label><input id="fState" value="${esc(dev ? dev.stateTopic : '')}" placeholder="home/living/state"/></div>
-      <div class="field"><label>指令主题</label><input id="fCmd" value="${esc(dev ? dev.cmdTopic : '')}" placeholder="home/living/set"/></div>
-    </div>
-    <div class="form-card">
-      <div class="form-title">这台设备自己的 MQTT 服务器</div>
-      <div class="field col"><label>协议</label>
-        <div class="seg protocol" id="fProto">
-          ${[
-            ['mqtt', 'TCP'],
-            ['ws', 'WebSocket'],
-          ]
-            .map((p) => `<button type="button" data-v="${p[0]}" class="${(server.protocol === 'ws' || server.protocol === 'wss') === (p[0] === 'ws') ? 'active' : ''}">${p[1]}</button>`)
-            .join('')}
-        </div>
+      <div class="field col"><label>接入方式</label>
+        <select id="fKind">
+          <option value="mqtt"${kind0 === 'mqtt' ? ' selected' : ''}>MQTT 设备</option>
+          <option value="ev"${kind0 === 'ev' ? ' selected' : ''}>智能电动车</option>
+        </select>
       </div>
-      <div class="field col" id="rowTls"><label>WebSocket 加密</label>
-        <div class="seg" id="fTls">
-          <button type="button" data-v="ws" class="${(server.protocol === 'wss') ? '' : 'active'}">ws://（不加密）</button>
-          <button type="button" data-v="wss" class="${(server.protocol === 'wss') ? 'active' : ''}">wss://（TLS）</button>
-        </div>
+      <div class="field"><label>设备名称</label><input id="fName" value="${esc(dev ? dev.name : '')}" placeholder="客厅灯 / 我的电动车"/></div>
+    </div>
+
+    <div id="mqttBox">
+      <div class="form-card">
+        <div class="form-title">这台设备的主题</div>
+        <div class="field"><label>状态主题</label><input id="fState" value="${esc(dev ? dev.stateTopic : '')}" placeholder="home/living/state"/></div>
+        <div class="field"><label>指令主题</label><input id="fCmd" value="${esc(dev ? dev.cmdTopic : '')}" placeholder="home/living/set"/></div>
       </div>
-      <div class="field"><label>地址</label><input id="fHost" value="${esc(server.host)}" placeholder="broker.emqx.io" autocapitalize="off" autocorrect="off"/></div>
-      <div class="field"><label>端口</label><input id="fPort" type="number" inputmode="numeric" value="${server.port}"/></div>
-      <div class="field" id="rowPath"><label>路径（WebSocket 用）</label><input id="fPath" value="${esc(server.path || '/mqtt')}" placeholder="/mqtt"/></div>
-      <div class="field"><label>用户名</label><input id="fUser" value="${esc(server.username)}" placeholder="可留空" autocapitalize="off" autocorrect="off"/></div>
-      <div class="field"><label>密码</label><input id="fPass" type="password" value="${esc(server.password)}" placeholder="可留空"/></div>
-      <div class="field"><label>客户端 ID</label><input id="fClientId" value="${esc(server.clientId)}" autocapitalize="off" autocorrect="off"/></div>
-      <div class="field"><label>离线判定（秒）</label><input id="fOffline" type="number" inputmode="numeric" value="${server.offlineTimeoutSec || 180}"/></div>
+      <div class="form-card">
+        <div class="form-title">这台设备自己的 MQTT 服务器</div>
+        <div class="field col"><label>协议</label>
+          <div class="seg protocol" id="fProto">
+            ${[
+              ['mqtt', 'TCP'],
+              ['ws', 'WebSocket'],
+            ]
+              .map((p) => `<button type="button" data-v="${p[0]}" class="${(server.protocol === 'ws' || server.protocol === 'wss') === (p[0] === 'ws') ? 'active' : ''}">${p[1]}</button>`)
+              .join('')}
+          </div>
+        </div>
+        <div class="field col" id="rowTls"><label>WebSocket 加密</label>
+          <div class="seg" id="fTls">
+            <button type="button" data-v="ws" class="${server.protocol === 'wss' ? '' : 'active'}">ws://（不加密）</button>
+            <button type="button" data-v="wss" class="${server.protocol === 'wss' ? 'active' : ''}">wss://（TLS）</button>
+          </div>
+        </div>
+        <div class="field"><label>地址</label><input id="fHost" value="${esc(server.host)}" placeholder="broker.emqx.io" autocapitalize="off" autocorrect="off"/></div>
+        <div class="field"><label>端口</label><input id="fPort" type="number" inputmode="numeric" value="${server.port}"/></div>
+        <div class="field" id="rowPath"><label>路径（WebSocket 用）</label><input id="fPath" value="${esc(server.path || '/mqtt')}" placeholder="/mqtt"/></div>
+        <div class="field"><label>用户名</label><input id="fUser" value="${esc(server.username)}" placeholder="可留空" autocapitalize="off" autocorrect="off"/></div>
+        <div class="field"><label>密码</label><input id="fPass" type="password" value="${esc(server.password)}" placeholder="可留空"/></div>
+        <div class="field"><label>客户端 ID</label><input id="fClientId" value="${esc(server.clientId)}" autocapitalize="off" autocorrect="off"/></div>
+        <div class="field"><label>离线判定（秒）</label><input id="fOffline" type="number" inputmode="numeric" value="${server.offlineTimeoutSec || 180}"/></div>
+      </div>
+      <div class="form-card">
+        <div class="form-title">指令内容（发送到指令主题的消息）</div>
+        <div class="field"><label>打开指令</label><input id="fOn" value="${esc(payloadText(dev ? dev.onPayload : 'on', 'on'))}"/></div>
+        <div class="field"><label>关闭指令</label><input id="fOff" value="${esc(payloadText(dev ? dev.offPayload : 'off', 'off'))}"/></div>
+      </div>
+      <div class="form-card">
+        <div class="form-title">状态解析（可选）</div>
+        <div class="field"><label>状态字段</label><input id="fField" value="${esc(dev ? dev.stateField : '')}" placeholder="留空自动识别 state/power/status…"/></div>
+        <div class="field"><label>打开值</label><input id="fOnVal" value="${esc(dev ? dev.onValue : 'on')}"/></div>
+        <div class="field"><label>关闭值</label><input id="fOffVal" value="${esc(dev ? dev.offValue : 'off')}"/></div>
+      </div>
+      <p class="note">每台设备都连自己的服务器：保存后会新建/更新这条连接，并订阅上面填的状态主题。TCP 只需地址+端口；WebSocket 才需要路径（例如 /mqtt；巴法云是 wss://bemfa.com:9504/wss）。<br/>状态主题收到数据即判定在线；上报值匹配「打开值」显示已打开，匹配「关闭值」显示已关闭。</p>
     </div>
-    <div class="form-card">
-      <div class="form-title">指令内容（发送到指令主题的消息）</div>
-      <div class="field"><label>打开指令</label><input id="fOn" value="${esc(payloadText(dev ? dev.onPayload : 'on', 'on'))}"/></div>
-      <div class="field"><label>关闭指令</label><input id="fOff" value="${esc(payloadText(dev ? dev.offPayload : 'off', 'off'))}"/></div>
+
+    <div id="evBox" hidden>
+      <div class="form-card">
+        <div class="form-title">电动车账号</div>
+        <div class="field"><label>账号</label><input id="fEvAcc" value="${esc(dev ? dev.evAccount : '')}" placeholder="手机号或邮箱" autocapitalize="off" autocorrect="off"/></div>
+        <div class="field"><label>密码</label><input id="fEvPwd" type="password" value="${esc(dev ? dev.evPassword : '')}" placeholder="App 登录密码"/></div>
+        <div class="field"><label>车辆编号（可留空）</label><input id="fEvNo" value="${esc(dev ? dev.evMachineNo : '')}" placeholder="留空自动取账号下第一台车" autocapitalize="off" autocorrect="off"/></div>
+      </div>
+      <p class="note">每台电动车由后端单独登录这个账号、单独轮询车辆状态，不经过 MQTT。列表页绿色表示这台车已连上后台；「开」= 车辆启动，「关」= 加锁。长按设备名进入车辆页，可以寻车、锁鞍座、看位置地图。</p>
     </div>
-    <div class="form-card">
-      <div class="form-title">状态解析（可选）</div>
-      <div class="field"><label>状态字段</label><input id="fField" value="${esc(dev ? dev.stateField : '')}" placeholder="留空自动识别 state/power/status…"/></div>
-      <div class="field"><label>打开值</label><input id="fOnVal" value="${esc(dev ? dev.onValue : 'on')}"/></div>
-      <div class="field"><label>关闭值</label><input id="fOffVal" value="${esc(dev ? dev.offValue : 'off')}"/></div>
-    </div>
-    <p class="note">每台设备都连自己的服务器：保存后会新建/更新这条连接，并订阅上面填的状态主题。TCP 只需地址+端口；WebSocket 才需要路径（例如 /mqtt；巴法云是 wss://bemfa.com:9504/wss）。<br/>打开/关闭指令默认就是小写的 on / off；状态主题收到数据即判定在线，上报值匹配「打开值」显示已打开。</p>
   `;
+
+  let kind = kind0;
   let protocol = server.protocol === 'ws' || server.protocol === 'wss' ? 'ws' : 'mqtt';
   let tls = server.protocol === 'wss';
+
+  const syncKind = () => {
+    const sel = $('#fKind', view.body);
+    if (sel) sel.value = kind;
+    $('#mqttBox', view.body).hidden = kind !== 'mqtt';
+    $('#evBox', view.body).hidden = kind !== 'ev';
+    const nameEl = $('#fName');
+    if (nameEl) nameEl.placeholder = kind === 'ev' ? '我的电动车' : '客厅灯';
+  };
   const syncProto = () => {
     $$('#fProto button', view.body).forEach((x) => x.classList.toggle('active', x.getAttribute('data-v') === protocol));
     const rowPath = $('#rowPath', view.body);
@@ -135,7 +180,16 @@ async function openDeviceForm(id, onSaved) {
     if (rowTls) rowTls.hidden = protocol !== 'ws';
     $$('#fTls button', view.body).forEach((x) => x.classList.toggle('active', x.getAttribute('data-v') === (tls ? 'wss' : 'ws')));
   };
+  syncKind();
   syncProto();
+
+  const kindSel = $('#fKind', view.body);
+  if (kindSel) {
+    kindSel.addEventListener('change', () => {
+      kind = kindSel.value === 'ev' ? 'ev' : 'mqtt';
+      syncKind();
+    });
+  }
   $$('#fProto button', view.body).forEach((b) => {
     b.addEventListener('click', () => {
       const next = b.getAttribute('data-v');
@@ -155,11 +209,40 @@ async function openDeviceForm(id, onSaved) {
       syncProto();
     });
   });
+
   view.el.querySelector('[data-act="right"]').onclick = async () => {
     const name = $('#fName').value.trim();
+    if (!name) return toast('请填写设备名称');
+
+    // ---------- 智能电动车 ----------
+    if (kind === 'ev') {
+      const evAccount = $('#fEvAcc').value.trim();
+      const evPassword = $('#fEvPwd').value;
+      if (!evAccount) return toast('请填写电动车账号');
+      if (!evPassword) return toast('请填写电动车密码');
+      const payload = {
+        kind: 'ev',
+        name,
+        evAccount,
+        evPassword,
+        evMachineNo: $('#fEvNo').value.trim(),
+      };
+      try {
+        if (id) await api(`/api/devices/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+        else await api('/api/devices', { method: 'POST', body: JSON.stringify(payload) });
+        await refreshAll();
+        toast(id ? '已保存，正在登录电动车后台' : '已添加，正在登录电动车后台');
+        view.close();
+        if (onSaved) onSaved();
+      } catch (e) {
+        toast(e.message);
+      }
+      return;
+    }
+
+    // ---------- MQTT 设备 ----------
     const stateTopic = $('#fState').value.trim();
     const host = $('#fHost').value.trim();
-    if (!name) return toast('请填写设备名称');
     if (!stateTopic) return toast('请填写状态主题');
     if (!host) return toast('请填写 MQTT 服务器地址');
     const brokerPayload = {
@@ -182,7 +265,6 @@ async function openDeviceForm(id, onSaved) {
     let brokerId = (dev && dev.brokerId) || '';
     let createdId = '';
     try {
-      // 一台设备一条专属连接；旧数据里多台设备共用一台服务器时，改其中一台就给它拆出来
       const owned = brokerId && (S.brokers || []).find((b) => b.id === brokerId);
       if (owned && (owned.deviceCount || 0) <= 1) {
         await api(`/api/brokers/${brokerId}`, { method: 'PUT', body: JSON.stringify(brokerPayload) });
@@ -192,6 +274,7 @@ async function openDeviceForm(id, onSaved) {
         createdId = brokerId;
       }
       const devPayload = {
+        kind: 'mqtt',
         brokerId,
         name,
         stateTopic,
@@ -209,7 +292,6 @@ async function openDeviceForm(id, onSaved) {
       view.close();
       if (onSaved) onSaved();
     } catch (e) {
-      // 建服务器成功但建设备失败时，回收刚建的连接，避免留下空服务器
       if (createdId) {
         try {
           await api(`/api/brokers/${createdId}`, { method: 'DELETE' });
