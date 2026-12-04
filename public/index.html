@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <title>MQTT 智能家居</title>
-<link rel="stylesheet" href="/style.css?v=1.2.5" />
+<link rel="stylesheet" href="/style.css?v=1.3.0" />
 <style>
   /* 三个页面统一：标题下方、卡片之间、卡片内部都收紧 */
   .topbar { padding-bottom: 8px; }
@@ -27,6 +27,22 @@
   .me-ico { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; }
   .me-text strong { font-size: 15px; }
   .me-foot { padding: 2px 0 8px; }
+  /* 智能电动车页 */
+  .ev-ops { display: flex; gap: 10px; margin-bottom: 10px; }
+  .ev-btn { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 8px; background: var(--card); border-radius: 14px; box-shadow: var(--shadow); }
+  .ev-btn em { font-style: normal; font-size: 22px; }
+  .ev-btn strong { font-size: 15px; }
+  .ev-btn span { font-size: 11px; color: var(--muted); }
+  .ev-btn:active { transform: scale(0.98); }
+  .ev-btn[disabled] { opacity: 0.6; }
+  .ev-map { position: relative; height: 300px; border-radius: 14px; overflow: hidden; background: #e8eaee; box-shadow: var(--shadow); }
+  .ev-tiles { position: absolute; inset: 0; }
+  .ev-tiles img { position: absolute; width: 256px; height: 256px; user-select: none; -webkit-user-drag: none; }
+  .ev-map-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #8a919c; }
+  .ev-marker { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--blue); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+  .ev-zoom { position: absolute; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .ev-zoom button { width: 34px; height: 34px; border-radius: 9px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.15); font-size: 16px; color: #2b3038; }
+  .ev-info { margin-top: 10px; background: var(--card); border-radius: 14px; box-shadow: var(--shadow); padding: 2px 14px; }
   /* 日志 */
   .log-wrap .log-list { display: flex; flex-direction: column; gap: 2px; }
   .log-row { display: grid; grid-template-columns: 10px minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 7px 2px; border-bottom: 1px solid rgba(0,0,0,0.05); }
@@ -65,10 +81,10 @@
       <div class="empty" id="listEmpty" hidden>
         <div class="empty-icon">📡</div>
         <p class="empty-title">还没有设备</p>
-        <p class="empty-text">在「我的 → 设备管理 → 添加」新增设备，添加时一并填写它自己的 MQTT 服务器地址和主题，保存后就会连上并显示在这里。</p>
+        <p class="empty-text">在「我的 → 设备管理 → 添加」新增设备：MQTT 设备填它自己的服务器，智能电动车只填账号密码。</p>
         <button class="btn ghost" id="btnGoDevice">去添加设备</button>
       </div>
-      <p class="list-hint">长按设备名称可查看执行记录</p>
+      <p class="list-hint">长按设备名：MQTT 设备看执行记录，电动车进车辆页</p>
     </section>
 
     <!-- 自动化 -->
@@ -146,12 +162,13 @@
 <div id="stack" class="stack"></div>
 <div id="toast" class="toast" hidden></div>
 
-<script src="/app.js?v=1.2.5"></script>
-<script src="/app-view.js?v=1.2.5"></script>
-<script src="/app-sheet.js?v=1.2.5"></script>
-<script src="/app-manage.js?v=1.2.5"></script>
-<script src="/app-automation.js?v=1.2.5"></script>
-<script src="/app-log.js?v=1.2.5"></script>
-<script src="/app-about.js?v=1.2.5"></script>
+<script src="/app.js?v=1.3.0"></script>
+<script src="/app-view.js?v=1.3.0"></script>
+<script src="/app-sheet.js?v=1.3.0"></script>
+<script src="/app-manage.js?v=1.3.0"></script>
+<script src="/app-automation.js?v=1.3.0"></script>
+<script src="/app-ev.js?v=1.3.0"></script>
+<script src="/app-log.js?v=1.3.0"></script>
+<script src="/app-about.js?v=1.3.0"></script>
 </body>
 </html>
