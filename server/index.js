@@ -86,12 +86,21 @@ app.get('/api/events', (req, res) => {
 });
 
 // ---------------- helpers ----------------
+function linkStatus(broker) {
+  if (!broker) return 'unknown';
+  const st = broker.status;
+  return (typeof st === 'string' ? st : (st && st.status)) || 'unknown';
+}
+
 function decorateDevice(d) {
   const broker = store.brokerOfDevice(d);
   const timeout = ((broker && broker.enabled ? broker.offlineTimeoutSec : 180) || 180) * 1000;
-  const online = d.lastSeen > 0 && Date.now() - d.lastSeen <= timeout;
+  // 每台设备独立连接：连接在=在线（绿），连接断开/报错=离线（红）；最近有消息也算在线
+  const linked = linkStatus(broker) === 'connected';
+  const online = linked || (d.lastSeen > 0 && Date.now() - d.lastSeen <= timeout);
   return Object.assign({}, d, {
     online,
+    brokerStatus: linkStatus(broker),
     brokerName: broker ? broker.name : '',
     brokerHost: broker ? `${broker.host}:${broker.port}` : '',
   });
@@ -225,11 +234,18 @@ app.post('/api/mqtt/reconnect', (req, res) => {
 // ---------------- devices ----------------
 app.get('/api/devices', (req, res) => res.json({ devices: allDevices() }));
 
+function brokerTakenBy(brokerId, selfId) {
+  if (!brokerId) return null;
+  return (store.devices || []).find((x) => x.brokerId === brokerId && x.id !== selfId) || null;
+}
+
 app.post('/api/devices', (req, res) => {
   const body = req.body || {};
   if (!String(body.name || '').trim()) return bad(res, '设备名称不能为空');
   if (!String(body.stateTopic || '').trim()) return bad(res, '状态主题不能为空');
   if (body.brokerId && !store.getBroker(body.brokerId)) return bad(res, '所选 MQTT 服务器不存在');
+  const taken = brokerTakenBy(body.brokerId, null);
+  if (taken) return bad(res, `这台服务器已被「${taken.name}」占用，每台设备必须用自己独立的服务器连接`);
   const dev = store.addDevice(body);
   bus.emit('event', { type: 'devices' });
   res.json({ device: decorateDevice(dev) });
@@ -238,6 +254,8 @@ app.post('/api/devices', (req, res) => {
 app.put('/api/devices/:id', (req, res) => {
   const body = req.body || {};
   if (body.brokerId && !store.getBroker(body.brokerId)) return bad(res, '所选 MQTT 服务器不存在');
+  const taken = brokerTakenBy(body.brokerId, req.params.id);
+  if (taken) return bad(res, `这台服务器已被「${taken.name}」占用，每台设备必须用自己独立的服务器连接`);
   const dev = store.updateDevice(req.params.id, body);
   if (!dev) return bad(res, '设备不存在', 404);
   bus.emit('event', { type: 'devices' });
