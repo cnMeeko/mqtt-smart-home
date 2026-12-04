@@ -6,6 +6,10 @@ on:
     types: [completed]
   workflow_dispatch:
 
+concurrency:
+  group: cleanup-runs
+  cancel-in-progress: false
+
 permissions:
   actions: write
   contents: read
@@ -22,26 +26,27 @@ jobs:
           SELF: ${{ github.run_id }}
         run: |
           set -e
-          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$REPO/actions/runs?per_page=100" > runs.json
-          echo "已获取 $(jq '.workflow_runs | length' runs.json) 条运行记录"
-
-          # 每个工作流保留最新一条，其余已结束的记录删除（跳过进行中/排队中的）
-          jq -r '.workflow_runs | sort_by(.created_at) | reverse
-                 | group_by(.workflow_id)[] | .[1:][] | select(.status != "in_progress" and .status != "queued")
-                 | "\(.id)\t\(.name)\t\(.created_at)"' runs.json > del.tsv
-
-          echo "待删除 $(wc -l < del.tsv) 条"
-          while IFS=$'\t' read -r ID NAME CREATED; do
-            [ -z "$ID" ] && continue
-            [ "$ID" = "$SELF" ] && continue
-            if curl -fsS -o /dev/null -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
-                 -H "Accept: application/vnd.github+json" \
-                 "https://api.github.com/repos/$REPO/actions/runs/$ID"; then
-              echo "已删除 #$ID ($NAME @ $CREATED)"
-            else
-              echo "删除失败 #$ID ($NAME @ $CREATED)"
-            fi
-          done < del.tsv
-
+          prune() {
+            curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/actions/runs?per_page=100" > runs.json
+            echo "已获取 $(jq '.workflow_runs | length' runs.json) 条运行记录"
+            jq -r '.workflow_runs | sort_by(.created_at) | reverse
+                   | group_by(.workflow_id)[] | .[1:][] | select(.status != "in_progress" and .status != "queued")
+                   | "\(.id)\t\(.name)\t\(.created_at)"' runs.json > del.tsv
+            echo "待删除 $(wc -l < del.tsv) 条"
+            while IFS=$'\t' read -r ID NAME CREATED; do
+              [ -z "$ID" ] && continue
+              [ "$ID" = "$SELF" ] && continue
+              if curl -fsS -o /dev/null -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
+                   -H "Accept: application/vnd.github+json" \
+                   "https://api.github.com/repos/$REPO/actions/runs/$ID"; then
+                echo "已删除 #$ID ($NAME @ $CREATED)"
+              else
+                echo "删除失败 #$ID ($NAME @ $CREATED)"
+              fi
+            done < del.tsv
+          }
+          prune
+          sleep 8
+          prune
           echo "### 清理完成" >> "$GITHUB_STEP_SUMMARY"
