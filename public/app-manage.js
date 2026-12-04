@@ -54,6 +54,15 @@ function renderDeviceManageList(view) {
   );
 }
 
+// 打开/关闭指令统一展示与发送 on / off（小写）；旧数据里的 {"cmd":"on"} 自动按 on 处理
+function payloadText(p, fallback) {
+  if (p === undefined || p === null || p === '') return fallback;
+  const compact = String(p).replace(/\s+/g, '');
+  if (compact === '{"cmd":"on"}') return 'on';
+  if (compact === '{"cmd":"off"}') return 'off';
+  return String(p);
+}
+
 async function openDeviceForm(id, onSaved) {
   const dev = id ? S.devices.find((d) => d.id === id) || (await api('/api/devices')).devices.find((d) => d.id === id) : null;
   const view = openSheet(id ? '编辑设备' : '添加设备', null, { leftLabel: '返回', rightLabel: '保存', rightClass: 'primary' });
@@ -105,8 +114,8 @@ async function openDeviceForm(id, onSaved) {
     </div>
     <div class="form-card">
       <div class="form-title">指令内容（发送到指令主题的消息）</div>
-      <div class="field"><label>打开指令</label><input id="fOn" value="${esc(dev ? dev.onPayload : '{"cmd":"on"}')}"/></div>
-      <div class="field"><label>关闭指令</label><input id="fOff" value="${esc(dev ? dev.offPayload : '{"cmd":"off"}')}"/></div>
+      <div class="field"><label>打开指令</label><input id="fOn" value="${esc(payloadText(dev ? dev.onPayload : 'on', 'on'))}"/></div>
+      <div class="field"><label>关闭指令</label><input id="fOff" value="${esc(payloadText(dev ? dev.offPayload : 'off', 'off'))}"/></div>
     </div>
     <div class="form-card">
       <div class="form-title">状态解析（可选）</div>
@@ -114,7 +123,7 @@ async function openDeviceForm(id, onSaved) {
       <div class="field"><label>打开值</label><input id="fOnVal" value="${esc(dev ? dev.onValue : 'on')}"/></div>
       <div class="field"><label>关闭值</label><input id="fOffVal" value="${esc(dev ? dev.offValue : 'off')}"/></div>
     </div>
-    <p class="note">每台设备都连自己的服务器：保存后会新建/更新这条连接，并订阅上面填的状态主题（条件是该主题唯一）。TCP 只需地址+端口；WebSocket 才需要路径（例如 /mqtt；巴法云是 wss://bemfa.com:9504/wss）。<br/>状态主题收到数据即判定在线；上报值匹配「打开值」显示已打开，匹配「关闭值」显示已关闭。支持 JSON 或纯文本，例如 ON / OFF、{"power":"on"}。</p>
+    <p class="note">每台设备都连自己的服务器：保存后会新建/更新这条连接，并订阅上面填的状态主题。TCP 只需地址+端口；WebSocket 才需要路径（例如 /mqtt；巴法云是 wss://bemfa.com:9504/wss）。<br/>打开/关闭指令默认就是小写的 on / off；状态主题收到数据即判定在线，上报值匹配「打开值」显示已打开。</p>
   `;
   let protocol = server.protocol === 'ws' || server.protocol === 'wss' ? 'ws' : 'mqtt';
   let tls = server.protocol === 'wss';
