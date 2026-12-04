@@ -1,5 +1,5 @@
 'use strict';
-/* ================= 设备管理 ================= */
+/* ================ 设备管理 ================ */
 async function openDeviceManage() {
   await refreshDevices();
   const view = openSheet('设备管理', null, { leftLabel: '返回', rightLabel: '添加', rightClass: 'primary' });
@@ -24,15 +24,33 @@ function renderDeviceManageList(view) {
     `<div class="me-card">` +
     S.devices
       .map(
-        (d) => `<div class="me-row" style="cursor:default">
+        (d, i) => `<div class="me-row" style="cursor:default">
         <span class="me-text"><strong>${esc(d.name)}</strong>
         <em>${esc(deviceSubline(d))}</em></span>
+        <button class="ord-btn" data-move="up" data-id="${d.id}" ${i === 0 ? 'disabled' : ''} aria-label="上移">↑</button>
+        <button class="ord-btn" data-move="down" data-id="${d.id}" ${i === S.devices.length - 1 ? 'disabled' : ''} aria-label="下移">↓</button>
         <button class="head-btn" data-edit="${d.id}">编辑</button>
         <button class="head-btn" data-del="${d.id}" style="color:var(--red)">删除</button>
       </div>`
       )
       .join('') +
-    `</div><p class="note">删除设备会同时删除它的执行记录和关联自动化。</p>`;
+    `</div><p class="note">用 ↑ ↓ 调整设备顺序，列表页会同步变化。删除设备会同时删除它的执行记录和关联自动化。</p>`;
+
+  $$('[data-move]', view.body).forEach((b) =>
+    b.addEventListener('click', async () => {
+      const id = b.getAttribute('data-id');
+      const dir = b.getAttribute('data-move');
+      b.disabled = true;
+      try {
+        await api(`/api/devices/${id}/move`, { method: 'POST', body: JSON.stringify({ dir }) });
+        await refreshDevices();
+        renderDeviceManageList(view);
+      } catch (e) {
+        toast(e.message);
+        b.disabled = false;
+      }
+    })
+  );
 
   $$('[data-edit]', view.body).forEach((b) =>
     b.addEventListener('click', async () => {
@@ -65,7 +83,7 @@ function renderDeviceManageList(view) {
 // 打开/关闭指令统一显示与发送 on / off（小写）；旧数据里的 {"cmd":"on"} 自动按 on 处理
 function payloadText(p, fallback) {
   if (p === undefined || p === null || p === '') return fallback;
-  const compact = String(p).replace(/\s+/g, '');
+  const compact = String(p).replace(/\\s+/g, '');
   if (compact === '{"cmd":"on"}') return 'on';
   if (compact === '{"cmd":"off"}') return 'off';
   return String(p);
