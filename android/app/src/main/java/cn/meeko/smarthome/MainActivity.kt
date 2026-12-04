@@ -300,8 +300,14 @@ fun LoginScreen(state: AppState, onOk: () -> Unit) {
             onClick = {
                 val b = base.trim()
                 if (b.isEmpty()) { err = "请填写服务器地址"; return@Button }
+                if (!b.startsWith("http://") && !b.startsWith("https://")) {
+                    err = "地址要以 http:// 或 https:// 开头"
+                    return@Button
+                }
                 busy = true
                 err = ""
+                // 关键：先把地址交给 Api，否则请求会变成 "/api/auth" 报 no protocol
+                Api.base = b.trimEnd('/')
                 scope.launch {
                     try {
                         val r = withContext(Dispatchers.IO) {
