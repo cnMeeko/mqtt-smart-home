@@ -1,6 +1,6 @@
 {
-  "version": "1.5.0",
-  "url": "http://bm35.cn:8899/app/SmartHome-1.5.0.apk",
-  "notes": "原生安卓客户端：设备列表/自动化/我的/电动车车辆页，支持应用内升级",
-  "size": 6005837
+  "version": "1.5.1",
+  "url": "http://bm35.cn:8899/app/SmartHome-1.5.1.apk",
+  "notes": "修复登录：先设置服务器地址再请求，解决 no protocol 报错；地址必须以 http/https 开头",
+  "size": 6005373
 }
