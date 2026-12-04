@@ -124,18 +124,10 @@ $('#loginPwd').addEventListener('keydown', (e) => {
 async function start() {
   await refreshAll();
   connectSSE();
-  // 每秒刷新在线状态：主题上有消息就绿，超时无消息就恢复灰色
+  // 连接状态由 SSE 实时推送（mqtt 事件带 brokerId），这里再兜底 30 秒拉一次整体状态
   setInterval(() => {
-    let changed = false;
-    (S.devices || []).forEach((d) => {
-      const byTime = d.lastSeen > 0 && Date.now() - d.lastSeen <= onlineWindow(d);
-      if (typeof d.online === 'boolean' && d.online !== byTime) {
-        d.online = byTime;
-        changed = true;
-      }
-    });
-    if (changed) renderDevices();
-  }, 1000);
+    refreshAll().catch(() => {});
+  }, 30000);
 }
 
 function onlineWindow(d) {
@@ -206,11 +198,18 @@ function handleEvent(e) {
     case 'hello':
       refreshAll();
       break;
-    case 'mqtt':
+    case 'mqtt': {
       S.mqtt = e.status;
+      if (e.brokerId && e.broker) {
+        const idx = (S.brokers || []).findIndex((b) => b.id === e.brokerId);
+        if (idx >= 0) S.brokers[idx] = Object.assign({}, S.brokers[idx], e.broker);
+        else S.brokers = (S.brokers || []).concat([e.broker]);
+        renderDevices();
+      }
       renderPill();
       renderMe();
       break;
+    }
     case 'device': {
       const d = S.devices.find((x) => x.id === e.id);
       if (d) {
