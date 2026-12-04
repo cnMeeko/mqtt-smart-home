@@ -122,10 +122,7 @@ class BrokerLink {
     client.on('connect', () => {
       this.setStatus('connected');
       this.subscribed = [];
-      String(cfg.subscribeTopic || '')
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean)
+      this.topicsToSubscribe()
         .forEach((t) => {
           client.subscribe(t, { qos: cfg.qos }, (err) => {
             if (err) console.error(`[mqtt:${cfg.name}] subscribe failed`, t, err.message);
@@ -146,6 +143,15 @@ class BrokerLink {
       this.lastMessageAt = Date.now();
       this.handleMessage(topic, payload.toString());
     });
+  }
+
+  // 订阅这台服务器上「配置的主题 + 挂在它下面的每台设备的状态主题」，避免共用连接时漏订
+  topicsToSubscribe() {
+    const set = new Set();
+    const add = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean).forEach((t) => set.add(t));
+    add(this.broker.subscribeTopic);
+    this.store.devices.filter((d) => d.brokerId === this.id).forEach((d) => add(d.stateTopic));
+    return Array.from(set);
   }
 
   handleMessage(topic, payloadStr) {
