@@ -8,6 +8,7 @@ const EventsEmitter = require('events');
 const { Store, RETAIN_DAYS } = require('./store');
 const { MqttService } = require('./mqtt');
 const { AutomationEngine, nextTimeRun, DAY_NAMES } = require('./automation');
+const { LogBook } = require('./log');
 
 const pkg = require('../package.json');
 const APP_VERSION = process.env.APP_VERSION || pkg.version;
@@ -20,6 +21,9 @@ const store = new Store();
 store.init();
 const bus = new EventsEmitter();
 bus.setMaxListeners(50);
+
+const logBook = new LogBook(store, bus);
+logBook.init();
 
 const mqttService = new MqttService(store, bus);
 const engine = new AutomationEngine(store, mqttService, bus);
@@ -156,6 +160,11 @@ app.get('/api/bootstrap', (req, res) => {
     serverNow: Date.now(),
     authRequired: !!ACCESS_PASSWORD,
   });
+});
+
+app.get('/api/logs', (req, res) => {
+  const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
+  res.json({ logs: logBook.list(limit), total: logBook.entries.length });
 });
 
 app.get('/api/status', (req, res) => {
