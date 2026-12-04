@@ -88,7 +88,8 @@ app.get('/api/events', (req, res) => {
 // ---------------- helpers ----------------
 function linkStatus(broker) {
   if (!broker) return 'unknown';
-  const st = broker.status;
+  const link = mqttService.linkOf(broker.id);
+  const st = link ? link.snapshot().status : broker.status;
   return (typeof st === 'string' ? st : (st && st.status)) || 'unknown';
 }
 
@@ -146,7 +147,7 @@ function bad(res, msg, code = 400) {
 // ---------------- bootstrap ----------------
 app.get('/api/bootstrap', (req, res) => {
   res.json({
-    brokers: store.brokers,
+    brokers: brokerList(),
     devices: allDevices(),
     automations: allAutomations(),
     mqtt: mqttService.snapshot(),
