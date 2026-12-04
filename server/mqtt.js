@@ -308,7 +308,8 @@ class MqttService {
     if (compact === '{"cmd":"off"}') raw = 'off';
     const low = raw.toLowerCase();
     const payload = low === 'on' || low === 'off' ? low : raw;
-    await link.publish(device.cmdTopic, payload);
+    // 发布指令时带 retain（状态保留），后订阅该主题也能立刻拿到最后一条指令
+    await link.publish(device.cmdTopic, payload, { retain: true });
     const res = this.store.setDeviceState(device.id, finalCmd, source, note);
     this.bus.emit('event', { type: 'device', id: device.id, state: finalCmd, at: Date.now(), src: source });
     return { state: finalCmd, changed: !!(res && res.changed) };
