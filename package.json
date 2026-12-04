@@ -1,18 +1,17 @@
 {
   "name": "mqtt-smart-home",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
-  "description": "MQTT 智能家居控制台：手机页面 + MQTT 网关 + 自动化引擎",
+  "description": "MQTT 智能家居网关（Web 控制台 + 手机端页面）",
   "main": "server/index.js",
   "scripts": {
-    "start": "node server/index.js",
-    "dev": "node server/index.js"
-  },
-  "engines": {
-    "node": ">=20"
+    "start": "node server/index.js"
   },
   "dependencies": {
-    "express": "4.21.2",
-    "mqtt": "5.10.3"
+    "express": "^4.19.2",
+    "mqtt": "^5.10.1"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }
