@@ -1,5 +1,5 @@
 'use strict';
-/* ================ API 文档（供后续开发手机 App 使用） ================ */
+/* ================= API 文档（供后续开发手机 App 使用） ================= */
 
 const API_BASE_NOTE = '所有接口都在同一个服务器地址下，路径以 /api/ 开头；手机 App 直接用 HTTP 请求即可，不需要浏览器环境。';
 
@@ -117,16 +117,12 @@ data: {"type":"log","entry":{"id":"...","t":1796364252000,"type":"state","text":
       <div class="form-title" style="margin-top:12px">示例：读全部设备</div>
       <pre class="api-code">curl "http://你的服务器/api/devices" -H "x-token: 你的口令"</pre>
     </div>
-    <div class="sheet-foot" style="background:transparent;border:none;padding:0 0 8px">
-      <button class="btn block ghost" id="btnChangePwd">修改密码</button>
-    </div>
     <p class="note">这份文档只列了 App 会用到的接口；开发时先用 /api/auth 校验口令，再拉 /api/bootstrap，之后用 SSE 做实时刷新。</p>
   `;
   view.body.innerHTML = html;
-  $('#btnChangePwd', view.body).addEventListener('click', () => openChangePassword());
 }
 
-/* ================ 修改密码 ================ */
+/* ================= 修改密码 ================= */
 function openChangePassword() {
   const view = openSheet('修改密码', null, { leftLabel: '返回', rightLabel: '保存', rightClass: 'primary' });
   view.body.innerHTML = `
