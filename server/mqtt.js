@@ -4,7 +4,6 @@ const mqtt = require('mqtt');
 
 const ON_SET = ['on', '1', 'true', 'open', 'opened', 'yes', 'enable', 'enabled', '1.0'];
 const OFF_SET = ['off', '0', 'false', 'close', 'closed', 'no', 'disable', 'disabled', '0.0'];
-const CMD_SUFFIX = ['set', 'cmd', 'command', 'write', 'sub', 'get'];
 const PILL_ERR = { idle: '已关闭', connecting: '连接中', disconnected: '已断开', error: '连接错误' };
 
 function parseState(payloadStr, dev) {
@@ -58,6 +57,9 @@ class BrokerLink {
     this.msgCount = 0;
     this.lastMessageAt = 0;
     this.subscribed = [];
+    this.startAt = Date.now();
+    this.lastConnectAt = 0;
+    this.lastKick = 0;
   }
 
   snapshot() {
@@ -91,6 +93,7 @@ class BrokerLink {
 
   start() {
     this.stop();
+    this.startAt = Date.now();
     const cfg = this.broker;
     if (!cfg.enabled || !cfg.host) {
       this.setStatus('idle', cfg.enabled ? '未填写服务器地址' : '已关闭连接');
@@ -103,9 +106,9 @@ class BrokerLink {
       username: cfg.username || undefined,
       password: cfg.password || undefined,
       clean: true,
-      reconnectPeriod: 5000,
-      connectTimeout: 15000,
-      keepalive: 60,
+      reconnectPeriod: 3000,
+      connectTimeout: 10000,
+      keepalive: 30,
       protocolVersion: 4,
       protocolId: 'MQTT',
     };
@@ -120,6 +123,7 @@ class BrokerLink {
     this.client = client;
 
     client.on('connect', () => {
+      this.lastConnectAt = Date.now();
       this.setStatus('connected');
       this.subscribed = [];
       this.topicsToSubscribe()
@@ -155,24 +159,14 @@ class BrokerLink {
   }
 
   handleMessage(topic, payloadStr) {
-    const cfg = this.broker;
     // 忽略自己下发的指令回显（订阅范围通常覆盖了指令主题）；
     // 但单主题协议（状态和指令用同一个主题）不能丢，否则设备永远不会变成在线/已打开
     const isCmdTopic = this.store.devices.some((d) => d.brokerId === this.id && d.cmdTopic && d.cmdTopic === topic);
     const isStateTopic = this.store.devices.some((d) => d.brokerId === this.id && d.stateTopic && d.stateTopic === topic);
     if (isCmdTopic && !isStateTopic) return;
-    let dev = this.store.findDeviceByTopic(this.id, topic);
-    if (!dev) {
-      if (!cfg.autoDiscover) return;
-      // 指令类主题不参与自动发现（set / cmd / command 等）
-      const lastSeg = (topic.split('/').filter(Boolean).pop() || '').toLowerCase();
-      if (CMD_SUFFIX.includes(lastSeg)) return;
-      // 只有能解析出开/关状态的主题才自动建设备，避免把无关主题（心跳、日志）建成设备
-      const preview = parseState(payloadStr, { onValue: 'on', offValue: 'off' });
-      if (!preview) return;
-      dev = this.store.createAutoDevice(this.id, topic);
-      this.bus.emit('event', { type: 'devices', reason: 'discovered' });
-    }
+    // 只处理已添加设备的主题，不再自动发现新设备
+    const dev = this.store.findDeviceByTopic(this.id, topic);
+    if (!dev) return;
     this.store.touchDevice(dev.id, payloadStr);
     const state = parseState(payloadStr, dev);
     if (state) {
@@ -221,6 +215,7 @@ class MqttService {
     this.links = new Map();
     this.msgCount = 0;
     this.lastMessageAt = 0;
+    this.watchdog = null;
   }
 
   linkOf(id) {
@@ -246,6 +241,28 @@ class MqttService {
   start() {
     this.syncLinks();
     for (const link of this.links.values()) link.start();
+    this.startWatchdog();
+  }
+
+  // 保活看门狗：45 秒还没连上就强制重建连接（之后的每个周期最多重启一次）
+  startWatchdog() {
+    if (this.watchdog) clearInterval(this.watchdog);
+    this.watchdog = setInterval(() => this.keepAlive(), 10000);
+  }
+
+  keepAlive() {
+    const now = Date.now();
+    for (const link of this.links.values()) {
+      const client = link.client;
+      const ok = client && link.status === 'connected' && client.connected !== false;
+      if (ok) continue;
+      const base = Math.max(link.lastConnectAt || 0, link.startAt || 0);
+      if (now - base < 45000) continue;
+      if (now - (link.lastKick || 0) < 45000) continue;
+      link.lastKick = now;
+      console.log(`[mqtt:${link.broker.name}] 保活重启连接，状态=${link.status}`);
+      link.start();
+    }
   }
 
   // 聚合状态：给前端一个总览，同时给出每台服务器的明细
@@ -292,6 +309,10 @@ class MqttService {
   }
 
   stop() {
+    if (this.watchdog) {
+      clearInterval(this.watchdog);
+      this.watchdog = null;
+    }
     for (const link of this.links.values()) link.stop();
     this.links.clear();
   }
