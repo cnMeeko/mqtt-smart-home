@@ -7,6 +7,8 @@ const crypto = require('crypto');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const HISTORY_DIR = path.join(DATA_DIR, 'history');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
+// 访问口令（可在 App 里修改，改完写这个文件，优先于环境变量 ACCESS_PASSWORD）
+const AUTH_FILE = path.join(DATA_DIR, 'auth.json');
 
 // 数据（执行记录）保留天数
 const RETAIN_DAYS = 30;
@@ -19,8 +21,8 @@ const LEGACY_OFF = '{"cmd":"off"}';
 function normPayload(p, fallback) {
   if (p === undefined || p === null || p === '') return fallback;
   const s = String(p);
-  if (s.replace(/\s+/g, '') === LEGACY_ON.replace(/\s+/g, '')) return 'on';
-  if (s.replace(/\s+/g, '') === LEGACY_OFF.replace(/\s+/g, '')) return 'off';
+  if (s.replace(/\\s+/g, '') === LEGACY_ON.replace(/\\s+/g, '')) return 'on';
+  if (s.replace(/\\s+/g, '') === LEGACY_OFF.replace(/\\s+/g, '')) return 'off';
   return s;
 }
 
@@ -76,10 +78,12 @@ class Store {
   constructor() {
     this.state = null;
     this._saveTimer = null;
+    this.password = String(process.env.ACCESS_PASSWORD || '');
   }
 
   init() {
     fs.mkdirSync(HISTORY_DIR, { recursive: true });
+    this.loadPassword();
     let loaded = null;
     if (fs.existsSync(STATE_FILE)) {
       try {
@@ -128,7 +132,16 @@ class Store {
         lastPayload: d.lastPayload || '',
         createdAt: d.createdAt || Date.now(),
         source: d.source || 'manual',
+        order: Number(d.order),
       }));
+    // 排序值：老数据没有 order 就按原来的添加顺序补上
+    this.state.devices.forEach((d, i) => {
+      if (!Number.isFinite(d.order)) d.order = i;
+    });
+    this.state.devices.sort((a, b) => a.order - b.order);
+    this.state.devices.forEach((d, i) => {
+      d.order = i;
+    });
 
     this.saveNow();
     this.prune();
@@ -152,6 +165,40 @@ class Store {
 
   get automations() {
     return this.state.automations;
+  }
+
+  // ---------- 访问口令（支持在 App 内修改） ----------
+  loadPassword() {
+    try {
+      if (fs.existsSync(AUTH_FILE)) {
+        const raw = JSON.parse(fs.readFileSync(AUTH_FILE, 'utf8'));
+        const pwd = String((raw && raw.password) || '');
+        if (pwd) this.password = pwd;
+      }
+    } catch (e) {
+      console.error('[store] load password failed:', e.message);
+    }
+  }
+
+  getPassword() {
+    return this.password;
+  }
+
+  setPassword(pwd) {
+    this.password = String(pwd);
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const tmp = AUTH_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify({ password: this.password, updatedAt: Date.now() }, null, 2), { mode: 0o600 });
+      fs.renameSync(tmp, AUTH_FILE);
+    } catch (e) {
+      console.error('[store] save password failed:', e.message);
+      throw new Error('口令保存失败');
+    }
+  }
+
+  verifyPassword(pwd) {
+    return !!this.password && String(pwd) === this.password;
   }
 
   saveNow() {
@@ -245,6 +292,7 @@ class Store {
       lastPayload: '',
       createdAt: Date.now(),
       source: input.source || 'manual',
+      order: this.state.devices.length,
     };
     this.state.devices.push(dev);
     this.save();
@@ -256,7 +304,7 @@ class Store {
     // 常见约定：<前缀>/<设备key>/state → 指令主题 <前缀>/<设备key>/set
     const segs = topic.split('/').filter(Boolean);
     const last = (segs[segs.length - 1] || '').toLowerCase();
-    const cmdBase = (broker.publishTopic || 'doubao-home/cmd').replace(/\/+$/, '');
+    const cmdBase = (broker.publishTopic || 'doubao-home/cmd').replace(/\\/+$/, '');
     const suffix = ['state', 'status', 'power', 'switch', 'relay'].includes(last);
     let key = segs[segs.length - 1] || topic;
     let cmdTopic;
@@ -293,10 +341,30 @@ class Store {
     return dev;
   }
 
+  // 设备排序：把设备在列表里上移/下移一位（dir = up | down）
+  moveDevice(id, dir) {
+    const list = this.state.devices;
+    const idx = list.findIndex((d) => d.id === id);
+    if (idx < 0) return null;
+    const step = dir === 'up' ? -1 : dir === 'down' ? 1 : 0;
+    const to = idx + step;
+    if (!step || to < 0 || to >= list.length) return list;
+    const item = list.splice(idx, 1)[0];
+    list.splice(to, 0, item);
+    list.forEach((d, i) => {
+      d.order = i;
+    });
+    this.save();
+    return list;
+  }
+
   deleteDevice(id) {
     const idx = this.state.devices.findIndex((d) => d.id === id);
     if (idx < 0) return false;
     this.state.devices.splice(idx, 1);
+    this.state.devices.forEach((d, i) => {
+      d.order = i;
+    });
     // 关联自动化一并移除，避免悬空引用
     this.state.automations = this.state.automations.filter(
       (a) => a.action.deviceId !== id && (!a.trigger.deviceId || a.trigger.deviceId !== id)
