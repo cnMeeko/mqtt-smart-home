@@ -1,0 +1,77 @@
+name: Android APK
+
+on:
+  push:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Restore signing keystore
+        run: |
+          if [ -f android/keystore.b64 ]; then
+            base64 -d android/keystore.b64 > android/keystore.jks
+            echo "keystore restored"
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Read version
+        id: ver
+        run: |
+          V=$(grep -oP 'versionName\s*=\s*"\K[^"]+' android/app/build.gradle.kts | head -1)
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "versionName=$V"
+
+      - name: Build release APK
+        working-directory: android
+        env:
+          KS_PASS: smart2026
+          KS_ALIAS: smarthome
+        run: gradle assembleRelease --no-daemon --console=plain --stacktrace
+
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk "out/SmartHome-${{ steps.ver.outputs.version }}.apk"
+          ls -l out
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: MQTT 智能家居 v${{ steps.ver.outputs.version }}
+          body: |
+            原生 Android 客户端（Kotlin + Jetpack Compose，非 WebView），与手机网页版功能对齐，支持应用内 OTA 升级。
+          files: out/SmartHome-${{ steps.ver.outputs.version }}.apk
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartHome-${{ steps.ver.outputs.version }}
+          path: out/*.apk
