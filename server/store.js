@@ -12,6 +12,18 @@ const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const RETAIN_DAYS = 30;
 
 const PROTOCOLS = ['mqtt', 'mqtts', 'ws', 'wss'];
+// 指令载荷统一用小写 on / off；旧版默认的 JSON 载荷自动迁移
+const LEGACY_ON = '{"cmd":"on"}';
+const LEGACY_OFF = '{"cmd":"off"}';
+
+function normPayload(p, fallback) {
+  if (p === undefined || p === null || p === '') return fallback;
+  const s = String(p);
+  if (s.replace(/\s+/g, '') === LEGACY_ON.replace(/\s+/g, '')) return 'on';
+  if (s.replace(/\s+/g, '') === LEGACY_OFF.replace(/\s+/g, '')) return 'off';
+  return s;
+}
+
 
 function uid(n = 10) {
   return crypto.randomBytes(8).toString('hex').slice(0, n);
@@ -98,12 +110,16 @@ class Store {
       .filter((d) => d && d.id)
       .map((d) => ({
         id: d.id,
+        kind: d.kind === 'ev' ? 'ev' : 'mqtt',
+        evAccount: String(d.evAccount || ''),
+        evPassword: String(d.evPassword || ''),
+        evMachineNo: String(d.evMachineNo || ''),
         brokerId: brokers.some((b) => b.id === d.brokerId) ? d.brokerId : brokers[0].id,
         name: d.name || d.id,
         stateTopic: d.stateTopic || '',
         cmdTopic: d.cmdTopic || '',
-        onPayload: d.onPayload === undefined ? '{"cmd":"on"}' : String(d.onPayload),
-        offPayload: d.offPayload === undefined ? '{"cmd":"off"}' : String(d.offPayload),
+        onPayload: normPayload(d.onPayload, 'on'),
+        offPayload: normPayload(d.offPayload, 'off'),
         stateField: d.stateField || '',
         onValue: d.onValue || 'on',
         offValue: d.offValue || 'off',
@@ -208,14 +224,19 @@ class Store {
 
   addDevice(input) {
     const brokerId = this.state.brokers.some((b) => b.id === input.brokerId) ? input.brokerId : this.state.brokers[0].id;
+    const kind = input.kind === 'ev' ? 'ev' : 'mqtt';
     const dev = {
       id: uid(10),
+      kind,
+      evAccount: kind === 'ev' ? String(input.evAccount || '').trim() : '',
+      evPassword: kind === 'ev' ? String(input.evPassword || '') : '',
+      evMachineNo: kind === 'ev' ? String(input.evMachineNo || '').trim() : '',
       brokerId,
       name: String(input.name || '').trim() || '未命名设备',
       stateTopic: String(input.stateTopic || '').trim(),
       cmdTopic: String(input.cmdTopic || '').trim(),
-      onPayload: input.onPayload === undefined ? '{"cmd":"on"}' : String(input.onPayload),
-      offPayload: input.offPayload === undefined ? '{"cmd":"off"}' : String(input.offPayload),
+      onPayload: normPayload(input.onPayload, 'on'),
+      offPayload: normPayload(input.offPayload, 'off'),
       stateField: String(input.stateField || '').trim(),
       onValue: String(input.onValue || 'on'),
       offValue: String(input.offValue || 'off'),
@@ -258,6 +279,10 @@ class Store {
   updateDevice(id, patch) {
     const dev = this.getDevice(id);
     if (!dev) return null;
+    if (patch.kind === 'ev' || patch.kind === 'mqtt') dev.kind = patch.kind;
+    for (const k of ['evAccount', 'evPassword', 'evMachineNo']) {
+      if (patch[k] !== undefined) dev[k] = String(patch[k]);
+    }
     const keys = ['name', 'stateTopic', 'cmdTopic', 'onPayload', 'offPayload', 'stateField', 'onValue', 'offValue', 'brokerId'];
     for (const k of keys) {
       if (patch[k] !== undefined) dev[k] = String(patch[k]);
