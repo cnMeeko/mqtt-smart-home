@@ -1,5 +1,5 @@
 'use strict';
-/* ================= 关于 ================= */
+/* ================ 关于 ================ */
 async function openAbout() {
   const view = openSheet('关于', null, { leftLabel: '返回' });
   let sys = null;
@@ -58,7 +58,7 @@ async function openAbout() {
   });
 }
 
-/* ================= tab & routing ================= */
+/* ================ tab & routing ================ */
 function switchTab(tab) {
   S.currentTab = tab;
   closeAllSheets();
@@ -73,6 +73,7 @@ $$('.me-row[data-go]').forEach((r) =>
     if (go === 'devices') openDeviceManage();
     else if (go === 'automations') openAutomationManage();
     else if (go === 'logs') openLogs();
+    else if (go === 'api') openApiDoc();
     else if (go === 'about') openAbout();
   })
 );
