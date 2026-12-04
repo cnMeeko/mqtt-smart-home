@@ -77,7 +77,8 @@ $$('.me-row[data-go]').forEach((r) =>
 );
 $('#btnAddAuto').addEventListener('click', () => openAutomationForm(null));
 $('#btnGoDevice').addEventListener('click', () => openDeviceManage());
-$('#connPill').addEventListener('click', () => openDeviceManage());
+const pillConn = $('#connPill');
+if (pillConn) pillConn.addEventListener('click', () => openDeviceManage());
 
 /* 隐藏时暂停轮询（省电） */
 document.addEventListener('visibilitychange', () => {

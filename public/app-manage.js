@@ -17,7 +17,6 @@ function renderDeviceManageList(view) {
     S.devices
       .map(
         (d) => `<div class="me-row" style="cursor:default">
-        <span class="me-ico">${d.state === 'on' ? '🟢' : d.state === 'off' ? '🔴' : '⚪'}</span>
         <span class="me-text"><strong>${esc(d.name)}${d.source === 'auto' ? '<span class="badge auto">自动发现</span>' : ''}</strong>
         <em>${esc(d.stateTopic)}${d.cmdTopic ? ' → ' + esc(d.cmdTopic) : ''}</em></span>
         <button class="head-btn" data-edit="${d.id}">编辑</button>
