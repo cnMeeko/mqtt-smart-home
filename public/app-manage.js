@@ -1,5 +1,5 @@
 'use strict';
-/* ================ 设备管理 ================ */
+/* ================= 设备管理 ================= */
 async function openDeviceManage() {
   await refreshDevices();
   const view = openSheet('设备管理', null, { leftLabel: '返回', rightLabel: '添加', rightClass: 'primary' });
@@ -83,7 +83,7 @@ function renderDeviceManageList(view) {
 // 打开/关闭指令统一显示与发送 on / off（小写）；旧数据里的 {"cmd":"on"} 自动按 on 处理
 function payloadText(p, fallback) {
   if (p === undefined || p === null || p === '') return fallback;
-  const compact = String(p).replace(/\\s+/g, '');
+  const compact = String(p).replace(/\s+/g, '');
   if (compact === '{"cmd":"on"}') return 'on';
   if (compact === '{"cmd":"off"}') return 'off';
   return String(p);
