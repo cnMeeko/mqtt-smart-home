@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -123,11 +124,15 @@ class AppState(val ctx: Context) {
     suspend fun refresh() {
         try {
             val r = withContext(Dispatchers.IO) { Api.request("GET", "/api/bootstrap") }
-            devices = Api.parseDevices(r.optJSONArray("devices") ?: org.json.JSONArray())
-            autos = Api.parseAutoList(r.optJSONArray("automations") ?: org.json.JSONArray())
-            brokers = (r.optJSONArray("brokers") ?: org.json.JSONArray()).let { arr ->
+            val dv = Api.parseDevices(r.optJSONArray("devices") ?: org.json.JSONArray())
+            val au = Api.parseAutoList(r.optJSONArray("automations") ?: org.json.JSONArray())
+            val br = (r.optJSONArray("brokers") ?: org.json.JSONArray()).let { arr ->
                 (0 until arr.length()).map { Api.parseBroker(arr.getJSONObject(it)) }
             }
+            // 数据没变就不写状态，避免每 3 秒整页重组导致卡顿
+            if (dv != devices) devices = dv
+            if (au != autos) autos = au
+            if (br != brokers) brokers = br
             version = r.optString("version", "")
             retainDays = r.optInt("retainDays", 30)
             authed = true
@@ -173,8 +178,7 @@ fun AppRoot() {
     val ctx = LocalContext.current
     val state = remember { AppState(ctx) }
     val scope = rememberCoroutineScope()
-    val stack = remember { mutableListOf<Screen>() }
-    var tick by remember { mutableStateOf(0) }
+    val stack = remember { mutableStateListOf<Screen>() }
     var tab by remember { mutableStateOf(0) }
 
     // 首次进来先校验一次登录态
@@ -184,10 +188,10 @@ fun AppRoot() {
         }
     }
 
-    // 3 秒轮询，实时刷新在线状态和开关状态
-    LaunchedEffect(tick) {
+    // 列表页 3 秒轮询；进入子页面时暂停，避免无谓刷屏和卡顿
+    LaunchedEffect(Unit) {
         while (true) {
-            if (state.authed) state.refresh()
+            if (state.authed && stack.isEmpty()) state.refresh()
             delay(3000)
         }
     }
@@ -201,7 +205,7 @@ fun AppRoot() {
     }
 
     val cur = stack.lastOrNull()
-    BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.size - 1) }
+    BackHandler(enabled = stack.isNotEmpty()) { stack.removeAt(stack.lastIndex) }
 
     Scaffold(
         containerColor = C.bg,
@@ -224,15 +228,15 @@ fun AppRoot() {
                         onAbout = { stack.add(Screen.About) }
                     )
                 }
-                is Screen.Ev -> EvScreen(state, cur.id) { stack.removeAt(stack.size - 1) }
-                is Screen.History -> HistoryScreen(state, cur.id) { stack.removeAt(stack.size - 1) }
-                Screen.DeviceManage -> DeviceManageScreen(state, onBack = { stack.removeAt(stack.size - 1) }, onAdd = { stack.add(Screen.DeviceForm(null)) }, onEdit = { stack.add(Screen.DeviceForm(it)) })
-                is Screen.DeviceForm -> DeviceFormScreen(state, cur.id) { stack.removeAt(stack.size - 1) }
-                Screen.AutoForm -> AutoFormScreen(state) { stack.removeAt(stack.size - 1) }
-                Screen.Logs -> LogsScreen(state) { stack.removeAt(stack.size - 1) }
-                Screen.ApiDoc -> ApiDocScreen { stack.removeAt(stack.size - 1) }
-                Screen.ChangePwd -> ChangePwdScreen(state) { stack.removeAt(stack.size - 1) }
-                Screen.About -> AboutScreen(state) { stack.removeAt(stack.size - 1) }
+                is Screen.Ev -> EvScreen(state, cur.id) { stack.removeAt(stack.lastIndex) }
+                is Screen.History -> HistoryScreen(state, cur.id) { stack.removeAt(stack.lastIndex) }
+                Screen.DeviceManage -> DeviceManageScreen(state, onBack = { stack.removeAt(stack.lastIndex) }, onAdd = { stack.add(Screen.DeviceForm(null)) }, onEdit = { stack.add(Screen.DeviceForm(it)) })
+                is Screen.DeviceForm -> DeviceFormScreen(state, cur.id) { stack.removeAt(stack.lastIndex) }
+                Screen.AutoForm -> AutoFormScreen(state) { stack.removeAt(stack.lastIndex) }
+                Screen.Logs -> LogsScreen(state) { stack.removeAt(stack.lastIndex) }
+                Screen.ApiDoc -> ApiDocScreen { stack.removeAt(stack.lastIndex) }
+                Screen.ChangePwd -> ChangePwdScreen(state) { stack.removeAt(stack.lastIndex) }
+                Screen.About -> AboutScreen(state) { stack.removeAt(stack.lastIndex) }
                 else -> {}
             }
         }

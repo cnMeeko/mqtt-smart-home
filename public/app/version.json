@@ -1,6 +1,6 @@
 {
-  "version": "1.5.1",
-  "url": "http://bm35.cn:8899/app/SmartHome-1.5.1.apk",
-  "notes": "修复登录：先设置服务器地址再请求，解决 no protocol 报错；地址必须以 http/https 开头",
-  "size": 6005373
+  "version": "1.5.2",
+  "url": "http://bm35.cn:8899/app/SmartHome-1.5.2.apk",
+  "notes": "修复登录 no protocol；修复卡顿与我的页按钮点不动（页面栈改为可观察状态、子页面暂停轮询、无变化不重组）",
+  "size": 6006517
 }
