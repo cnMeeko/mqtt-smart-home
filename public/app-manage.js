@@ -83,17 +83,15 @@ async function openDeviceForm(id, onSaved) {
         <div class="seg protocol" id="fProto">
           ${[
             ['mqtt', 'TCP'],
-            ['mqtts', 'TCP + TLS'],
             ['ws', 'WebSocket'],
-            ['wss', 'WebSocket + TLS'],
           ]
-            .map((p) => `<button type="button" data-v="${p[0]}" class="${server.protocol === p[0] ? 'active' : ''}">${p[1]}</button>`)
+            .map((p) => `<button type="button" data-v="${p[0]}" class="${(server.protocol === 'ws' || server.protocol === 'wss') === (p[0] === 'ws') ? 'active' : ''}">${p[1]}</button>`)
             .join('')}
         </div>
       </div>
       <div class="field"><label>地址</label><input id="fHost" value="${esc(server.host)}" placeholder="broker.emqx.io" autocapitalize="off" autocorrect="off"/></div>
       <div class="field"><label>端口</label><input id="fPort" type="number" inputmode="numeric" value="${server.port}"/></div>
-      <div class="field"><label>路径</label><input id="fPath" value="${esc(server.path)}" placeholder="/mqtt"/></div>
+      <div class="field" id="rowPath"><label>路径（WebSocket 用）</label><input id="fPath" value="${esc(server.path || '/mqtt')}" placeholder="/mqtt"/></div>
       <div class="field"><label>用户名</label><input id="fUser" value="${esc(server.username)}" placeholder="可留空" autocapitalize="off" autocorrect="off"/></div>
       <div class="field"><label>密码</label><input id="fPass" type="password" value="${esc(server.password)}" placeholder="可留空"/></div>
       <div class="field"><label>客户端 ID</label><input id="fClientId" value="${esc(server.clientId)}" autocapitalize="off" autocorrect="off"/></div>
@@ -110,16 +108,23 @@ async function openDeviceForm(id, onSaved) {
       <div class="field"><label>打开值</label><input id="fOnVal" value="${esc(dev ? dev.onValue : 'on')}"/></div>
       <div class="field"><label>关闭值</label><input id="fOffVal" value="${esc(dev ? dev.offValue : 'off')}"/></div>
     </div>
-    <p class="note">每台设备都连自己的服务器：保存后会新建/更新这条连接，并订阅上面填的状态主题（条件是该主题唯一）。<br/>状态主题收到数据即判定在线；上报值匹配「打开值」显示已打开，匹配「关闭值」显示已关闭。支持 JSON 或纯文本，例如 ON / OFF、{"power":"on"}。</p>
+    <p class="note">每台设备都连自己的服务器：保存后会新建/更新这条连接，并订阅上面填的状态主题（条件是该主题唯一）。TCP 只需地址+端口；WebSocket 才需要路径，例如 /mqtt。<br/>状态主题收到数据即判定在线；上报值匹配「打开值」显示已打开，匹配「关闭值」显示已关闭。支持 JSON 或纯文本，例如 ON / OFF、{"power":"on"}。</p>
   `;
-  let protocol = server.protocol;
+  let protocol = server.protocol === 'ws' || server.protocol === 'wss' ? 'ws' : 'mqtt';
+  const syncProto = () => {
+    $$('#fProto button', view.body).forEach((x) => x.classList.toggle('active', x.getAttribute('data-v') === protocol));
+    const rowPath = $('#rowPath', view.body);
+    if (rowPath) rowPath.hidden = protocol !== 'ws';
+  };
+  syncProto();
   $$('#fProto button', view.body).forEach((b) => {
     b.addEventListener('click', () => {
-      protocol = b.getAttribute('data-v');
-      $$('#fProto button', view.body).forEach((x) => x.classList.toggle('active', x === b));
+      const next = b.getAttribute('data-v');
       const portEl = $('#fPort');
-      if (['ws', 'wss'].includes(protocol) && !['ws', 'wss'].includes(server.protocol)) portEl.value = protocol === 'wss' ? 8084 : 8083;
-      if (['mqtt', 'mqtts'].includes(protocol) && ['ws', 'wss'].includes(server.protocol)) portEl.value = protocol === 'mqtts' ? 8883 : 1883;
+      if (next === 'ws' && Number(portEl.value) === 1883) portEl.value = 8083;
+      if (next === 'mqtt' && [8083, 8084].includes(Number(portEl.value))) portEl.value = 1883;
+      protocol = next;
+      syncProto();
     });
   });
   view.el.querySelector('[data-act="right"]').onclick = async () => {
@@ -134,7 +139,7 @@ async function openDeviceForm(id, onSaved) {
       protocol,
       host,
       port: Number($('#fPort').value) || 1883,
-      path: $('#fPath').value.trim() || '/mqtt',
+      path: protocol === 'ws' ? ($('#fPath').value.trim() || '/mqtt') : '',
       clientId: $('#fClientId').value.trim(),
       username: $('#fUser').value.trim(),
       password: $('#fPass').value,
