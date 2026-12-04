@@ -1,6 +1,6 @@
 {
   "name": "mqtt-smart-home",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "description": "MQTT 智能家居控制台：手机页面 + MQTT 网关 + 自动化引擎",
   "main": "server/index.js",
