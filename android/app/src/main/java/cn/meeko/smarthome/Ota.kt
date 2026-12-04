@@ -14,7 +14,7 @@ import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/* ================= 应用内 OTA：从 GitHub Releases 拉最新 APK ================= */
+/* ================= 应用内 OTA：优先自家服务器，其次 GitHub Releases ================= */
 
 object Ota {
     private const val REPO = "cnMeeko/mqtt-smart-home"
@@ -23,7 +23,48 @@ object Ota {
 
     fun currentVersion(): String = BuildConfig.VERSION_NAME
 
-    suspend fun check(): Info? = withContext(Dispatchers.IO) {
+    // 更新包主张由自家服务器提供（国内访问更稳）；连不上再退回 GitHub Releases
+    fun otaBase(): String {
+        val b = Api.base.trim().trimEnd('/')
+        if (b.isEmpty()) return "http://bm35.cn:35530"
+        return try {
+            val u = java.net.URI(b)
+            val scheme = u.scheme ?: "http"
+            val host = u.host ?: return "http://bm35.cn:35530"
+            "$scheme://$host:35530"
+        } catch (_: Exception) {
+            "http://bm35.cn:35530"
+        }
+    }
+
+    suspend fun check(): Info? {
+        val fromSelf = try {
+            checkSelf()
+        } catch (_: Exception) {
+            null
+        }
+        if (fromSelf != null) return fromSelf
+        return checkGithub()
+    }
+
+    private suspend fun checkSelf(): Info? = withContext(Dispatchers.IO) {
+        val url = otaBase() + "/version.json"
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.setRequestProperty("User-Agent", "SmartHome-Android")
+        conn.connectTimeout = 8000
+        conn.readTimeout = 8000
+        val code = conn.responseCode
+        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+            ?.bufferedReader()?.use { it.readText() } ?: ""
+        if (code !in 200..299) throw Exception("服务器没有发布安卓版（$code）")
+        val o = JSONObject(text)
+        val ver = o.optString("version", "").removePrefix("v")
+        val apk = o.optString("url", "")
+        if (ver.isEmpty() || apk.isEmpty()) throw Exception("版本信息不完整")
+        Info(ver, "v$ver", apk, o.optString("notes", ""), o.optLong("size", 0L))
+    }
+
+    private suspend fun checkGithub(): Info? = withContext(Dispatchers.IO) {
         val conn = URL("https://api.github.com/repos/$REPO/releases/latest").openConnection() as HttpURLConnection
         conn.setRequestProperty("User-Agent", "SmartHome-Android")
         conn.setRequestProperty("Accept", "application/vnd.github+json")
