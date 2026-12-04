@@ -349,7 +349,6 @@ app.delete('/api/devices/:id', (req, res) => {
   const ok = store.deleteDevice(req.params.id);
   if (!ok) return bad(res, '设备不存在', 404);
   evService.syncLinks();
-  brokerList();
   bus.emit('event', { type: 'devices' });
   res.json({ ok: true });
 });
@@ -525,7 +524,7 @@ function decodeXml(str) {
     .replace(/&amp;/g, '&');
 }
 
-// GitHub 的 atom 订阅源不需要 token、不受匿名 API 限流影响
+// 用 GitHub 的 atom 订阅源：不需要 token，也不受匿名 API 限流影响
 async function fetchAtom(pathname) {
   const r = await fetch(`https://github.com/${GH_REPO}/${pathname}`, {
     headers: { 'User-Agent': 'mqtt-smart-home' },
@@ -537,16 +536,16 @@ async function fetchAtom(pathname) {
 
 function parseAtom(xml) {
   const out = [];
-  const re = /<entry>([\\s\\S]*?)<\\/entry>/g;
+  const re = /<entry>([\s\S]*?)<\/entry>/g;
   let m;
   while ((m = re.exec(xml))) {
     const chunk = m[1];
-    const id = (chunk.match(/<id>([^<]+)<\\/id>/) || [])[1] || '';
-    const title = decodeXml((chunk.match(/<title>([^<]*)<\\/title>/) || [])[1] || '');
-    const updated = (chunk.match(/<updated>([^<]+)<\\/updated>/) || [])[1] || '';
+    const id = (chunk.match(/<id>([^<]+)<\/id>/) || [])[1] || '';
+    const title = decodeXml((chunk.match(/<title>([^<]*)<\/title>/) || [])[1] || '');
+    const updated = (chunk.match(/<updated>([^<]+)<\/updated>/) || [])[1] || '';
     const link = (chunk.match(/<link[^>]+href="([^"]+)"/) || [])[1] || '';
-    const sha = (id.match(/Commit\\/([0-9a-f]{7,40})/) || [])[1] || '';
-    const tag = (link.match(/\\/releases\\/tag\\/([^/]+)$/) || [])[1] || '';
+    const sha = (id.match(/Commit\/([0-9a-f]{7,40})/) || [])[1] || '';
+    const tag = (link.match(/\/releases\/tag\/([^/]+)$/) || [])[1] || '';
     out.push({ sha, title, updated, link, tag });
   }
   return out;
@@ -575,7 +574,7 @@ app.get('/api/update/check', async (req, res) => {
       revision: BUILD_REVISION ? BUILD_REVISION.slice(0, 7) : '',
       latest: release ? String(release.tag).replace(/^v/, '') : head.sha ? 'main@' + head.sha.slice(0, 7) : '',
       hasUpdate,
-      name: String(release ? release.title : head.title || '').replace(/\\s+/g, ' ').trim().slice(0, 120),
+      name: String(release ? release.title : head.title || '').replace(/\s+/g, ' ').trim().slice(0, 120),
       publishedAt: release ? release.updated : head.updated || '',
       htmlUrl: release ? release.link : head.link || `https://github.com/${GH_REPO}`,
       repo: GH_REPO,
