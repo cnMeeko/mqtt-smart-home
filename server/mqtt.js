@@ -149,7 +149,7 @@ class BrokerLink {
     });
   }
 
-  // 订阅这台服务器上「配置的主题 + 挂在它下面的每台设备的状态主题」，避免共用连接时漏订
+  // 订阅这台服务器上「配置的主题 + 挂在它下面的设备状态主题」
   topicsToSubscribe() {
     const set = new Set();
     const add = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean).forEach((t) => set.add(t));
@@ -301,7 +301,13 @@ class MqttService {
     let finalCmd = command;
     if (command === 'toggle') finalCmd = device.state === 'on' ? 'off' : 'on';
     if (finalCmd !== 'on' && finalCmd !== 'off') throw new Error('指令不合法');
-    const payload = finalCmd === 'on' ? device.onPayload : device.offPayload;
+    let raw = String(finalCmd === 'on' ? device.onPayload : device.offPayload || '').trim();
+    // 旧版默认的 JSON 载荷兼容成 on / off；on/off 一律小写发送，自定义载荷保持原样
+    const compact = raw.replace(/\s+/g, '');
+    if (compact === '{"cmd":"on"}') raw = 'on';
+    if (compact === '{"cmd":"off"}') raw = 'off';
+    const low = raw.toLowerCase();
+    const payload = low === 'on' || low === 'off' ? low : raw;
     await link.publish(device.cmdTopic, payload);
     const res = this.store.setDeviceState(device.id, finalCmd, source, note);
     this.bus.emit('event', { type: 'device', id: device.id, state: finalCmd, at: Date.now(), src: source });
