@@ -89,6 +89,12 @@ async function openDeviceForm(id, onSaved) {
             .join('')}
         </div>
       </div>
+      <div class="field col" id="rowTls"><label>WebSocket 加密</label>
+        <div class="seg" id="fTls">
+          <button type="button" data-v="ws" class="${(server.protocol === 'wss') ? '' : 'active'}">ws://（不加密）</button>
+          <button type="button" data-v="wss" class="${(server.protocol === 'wss') ? 'active' : ''}">wss://（TLS）</button>
+        </div>
+      </div>
       <div class="field"><label>地址</label><input id="fHost" value="${esc(server.host)}" placeholder="broker.emqx.io" autocapitalize="off" autocorrect="off"/></div>
       <div class="field"><label>端口</label><input id="fPort" type="number" inputmode="numeric" value="${server.port}"/></div>
       <div class="field" id="rowPath"><label>路径（WebSocket 用）</label><input id="fPath" value="${esc(server.path || '/mqtt')}" placeholder="/mqtt"/></div>
@@ -108,22 +114,35 @@ async function openDeviceForm(id, onSaved) {
       <div class="field"><label>打开值</label><input id="fOnVal" value="${esc(dev ? dev.onValue : 'on')}"/></div>
       <div class="field"><label>关闭值</label><input id="fOffVal" value="${esc(dev ? dev.offValue : 'off')}"/></div>
     </div>
-    <p class="note">每台设备都连自己的服务器：保存后会新建/更新这条连接，并订阅上面填的状态主题（条件是该主题唯一）。TCP 只需地址+端口；WebSocket 才需要路径，例如 /mqtt。<br/>状态主题收到数据即判定在线；上报值匹配「打开值」显示已打开，匹配「关闭值」显示已关闭。支持 JSON 或纯文本，例如 ON / OFF、{"power":"on"}。</p>
+    <p class="note">每台设备都连自己的服务器：保存后会新建/更新这条连接，并订阅上面填的状态主题（条件是该主题唯一）。TCP 只需地址+端口；WebSocket 才需要路径（例如 /mqtt；巴法云是 wss://bemfa.com:9504/wss）。<br/>状态主题收到数据即判定在线；上报值匹配「打开值」显示已打开，匹配「关闭值」显示已关闭。支持 JSON 或纯文本，例如 ON / OFF、{"power":"on"}。</p>
   `;
   let protocol = server.protocol === 'ws' || server.protocol === 'wss' ? 'ws' : 'mqtt';
+  let tls = server.protocol === 'wss';
   const syncProto = () => {
     $$('#fProto button', view.body).forEach((x) => x.classList.toggle('active', x.getAttribute('data-v') === protocol));
     const rowPath = $('#rowPath', view.body);
+    const rowTls = $('#rowTls', view.body);
     if (rowPath) rowPath.hidden = protocol !== 'ws';
+    if (rowTls) rowTls.hidden = protocol !== 'ws';
+    $$('#fTls button', view.body).forEach((x) => x.classList.toggle('active', x.getAttribute('data-v') === (tls ? 'wss' : 'ws')));
   };
   syncProto();
   $$('#fProto button', view.body).forEach((b) => {
     b.addEventListener('click', () => {
       const next = b.getAttribute('data-v');
       const portEl = $('#fPort');
-      if (next === 'ws' && Number(portEl.value) === 1883) portEl.value = 8083;
+      if (next === 'ws' && Number(portEl.value) === 1883) portEl.value = tls ? 8084 : 8083;
       if (next === 'mqtt' && [8083, 8084].includes(Number(portEl.value))) portEl.value = 1883;
       protocol = next;
+      syncProto();
+    });
+  });
+  $$('#fTls button', view.body).forEach((b) => {
+    b.addEventListener('click', () => {
+      const next = b.getAttribute('data-v');
+      const portEl = $('#fPort');
+      if ([8083, 8084].includes(Number(portEl.value))) portEl.value = next === 'wss' ? 8084 : 8083;
+      tls = next === 'wss';
       syncProto();
     });
   });
@@ -136,7 +155,7 @@ async function openDeviceForm(id, onSaved) {
     if (!host) return toast('请填写 MQTT 服务器地址');
     const brokerPayload = {
       name: name + ' 的服务器',
-      protocol,
+      protocol: protocol === 'ws' ? (tls ? 'wss' : 'ws') : 'mqtt',
       host,
       port: Number($('#fPort').value) || 1883,
       path: protocol === 'ws' ? ($('#fPath').value.trim() || '/mqtt') : '',
