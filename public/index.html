@@ -7,7 +7,24 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <title>MQTT 智能家居</title>
-<link rel="stylesheet" href="/style.css?v=1.2.3" />
+<style>
+  /* 列表卡片之间收紧间距 */
+  .device-list { gap: 6px; margin-top: 2px; }
+  .dev-row { padding: 10px 12px; }
+  /* 日志 */
+  .log-wrap .log-list { display: flex; flex-direction: column; gap: 2px; }
+  .log-row { display: grid; grid-template-columns: 10px minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 7px 2px; border-bottom: 1px solid rgba(0,0,0,0.05); }
+  .log-dot { width: 8px; height: 8px; border-radius: 50%; background: #9aa3ad; }
+  .log-dot.ok { background: rgb(16,160,90); }
+  .log-dot.err { background: rgb(224,69,60); }
+  .log-dot.warn { background: #f0a020; }
+  .log-dot.auto { background: #5b6bff; }
+  .log-dot.state { background: #10a05a66; }
+  .log-text { font-size: 13.5px; color: #1d2129; line-height: 1.35; word-break: break-all; }
+  .log-sub { font-size: 11px; color: #9aa3ad; margin-top: 1px; }
+  .log-time { font-size: 11.5px; color: #9aa3ad; }
+</style>
+<link rel="stylesheet" href="/style.css?v=1.2.4" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏠</text></svg>" />
 </head>
 <body>
@@ -78,6 +95,11 @@
           </button>
         </div>
         <div class="me-card">
+          <button class="me-row" data-go="logs">
+            <span class="me-ico">📝</span>
+            <span class="me-text"><strong>日志</strong><em>设备连接 · 开关 · 自动化执行</em></span>
+            <span class="chev">›</span>
+          </button>
           <button class="me-row" data-go="about">
             <span class="me-ico">ℹ️</span>
             <span class="me-text"><strong>关于</strong><em id="meVersion">v1.0.0</em></span>
@@ -109,11 +131,12 @@
 <div id="stack" class="stack"></div>
 <div id="toast" class="toast" hidden></div>
 
-<script src="/app.js?v=1.2.3"></script>
-<script src="/app-view.js?v=1.2.3"></script>
-<script src="/app-sheet.js?v=1.2.3"></script>
-<script src="/app-manage.js?v=1.2.3"></script>
-<script src="/app-automation.js?v=1.2.3"></script>
-<script src="/app-about.js?v=1.2.3"></script>
+<script src="/app.js?v=1.2.4"></script>
+<script src="/app-view.js?v=1.2.4"></script>
+<script src="/app-sheet.js?v=1.2.4"></script>
+<script src="/app-manage.js?v=1.2.4"></script>
+<script src="/app-automation.js?v=1.2.4"></script>
+<script src="/app-log.js?v=1.2.4"></script>
+<script src="/app-about.js?v=1.2.4"></script>
 </body>
 </html>
