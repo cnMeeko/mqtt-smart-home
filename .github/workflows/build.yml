@@ -29,7 +29,7 @@ jobs:
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             VERSION="${GITHUB_REF_NAME#v}"
           else
-            VERSION="$(node -p "require('./package.json').version")"
+            VERSION="$(node -p "require('./package.json').version')"
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version = $VERSION"
@@ -38,6 +38,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Attach Android APK into image
+        continue-on-error: true
         run: |
           V="${{ steps.ver.outputs.version }}"
           mkdir -p public/app
@@ -48,11 +49,11 @@ jobs:
                 mv /tmp/app.apk "public/app/SmartHome-$V.apk"
                 echo "已从线上服务器取回安装包（$SIZE 字节）"
               else
-                echo "::error::下载到的不是有效 APK（$SIZE 字节）"
+                echo "::warning::下载到的不是有效 APK（$SIZE 字节），镜像不含安装包（App 仍可从 Releases 升级）"
                 exit 1
               fi
             else
-              echo "::error::从 bm35.cn 取回安装包失败"
+              echo "::warning::从 bm35.cn 取回安装包失败，镜像不含安装包（App 仍可从 Releases 升级）"
               exit 1
             fi
           fi
