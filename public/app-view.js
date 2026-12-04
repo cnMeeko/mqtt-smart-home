@@ -50,7 +50,7 @@ function renderDevices() {
       const stateCls = st === 'on' ? 'on' : st === 'off' ? 'off' : '';
       return `<div class="dev-row" data-id="${d.id}">
         <div class="dev-left">
-          <div class="dev-name ${online ? 'online' : 'offline'}" data-name="${d.id}">${esc(d.name)}${d.source === 'auto' ? '<span class="badge auto">自动</span>' : ''}</div>
+          <div class="dev-name ${online ? 'online' : 'offline'}" data-name="${d.id}">${esc(d.name)}</div>
           <div class="dev-topic">${esc(d.stateTopic || '未设置主题')}</div>
         </div>
         <div class="dev-state ${stateCls}">${stateTxt}</div>
