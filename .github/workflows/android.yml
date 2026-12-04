@@ -92,6 +92,7 @@ jobs:
         with:
           name: SmartHome-${{ steps.ver.outputs.version }}
           path: out/*.apk
+          overwrite: true
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -104,5 +105,7 @@ jobs:
             安装包同时托管在自有服务器：`http://bm35.cn:8899/app/SmartHome-${{ steps.ver.outputs.version }}.apk`
           files: out/SmartHome-${{ steps.ver.outputs.version }}.apk
           fail_on_unmatched_files: true
+          overwrite_files: true
+          make_latest: true
           draft: false
           prerelease: false
