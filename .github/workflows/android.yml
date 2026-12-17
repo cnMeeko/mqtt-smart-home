@@ -68,6 +68,7 @@ jobs:
           KS_PASS: smart2026
           KS_ALIAS: smarthome
         run: |
+          set -o pipefail
           gradle assembleRelease --no-daemon --console=plain --stacktrace 2>&1 | tee build.log
 
       - name: Report build log
