@@ -58,9 +58,7 @@ function renderAutomations() {
         </div>
         <div class="auto-next">${esc(nextTxt)}</div>
         <div class="auto-ops">
-          <button data-act="run" data-id="${a.id}">立即执行</button>
           <button data-act="edit" data-id="${a.id}">编辑</button>
-          <button data-act="del" data-id="${a.id}">删除</button>
         </div>
       </div>`;
     })
@@ -77,34 +75,8 @@ function renderAutomations() {
       }
     });
   });
-  $$('[data-act="run"]', list).forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      try {
-        await api(`/api/automations/${btn.getAttribute('data-id')}/run`, { method: 'POST' });
-        toast('已执行');
-        refreshAutomations();
-      } catch (e) {
-        toast(e.message);
-      }
-    });
-  });
   $$('[data-act="edit"]', list).forEach((btn) => {
     btn.addEventListener('click', () => openAutomationForm(btn.getAttribute('data-id')));
-  });
-  $$('[data-act="del"]', list).forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const id = btn.getAttribute('data-id');
-      const a = S.automations.find((x) => x.id === id);
-      if (!confirm(`确定删除自动化「${a ? a.name : ''}」？`)) return;
-      try {
-        await api(`/api/automations/${id}`, { method: 'DELETE' });
-        await refreshAutomations();
-        renderAutomations();
-        toast('已删除');
-      } catch (e) {
-        toast(e.message);
-      }
-    });
   });
 }
 

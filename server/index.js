@@ -15,8 +15,7 @@ const pkg = require('../package.json');
 const APP_VERSION = process.env.APP_VERSION || pkg.version;
 const BUILD_REVISION = process.env.BUILD_REVISION || '';
 const GH_REPO = process.env.UPDATE_REPO || 'cnMeeko/mqtt-smart-home';
-const ACCESS_PASSWORD = process.env.ACCESS_PASSWORD || '';
-const PORT = Number(process.env.PORT) || 8080;
+const PORT = Number(process.env.PORT) || 9988;
 
 const store = new Store();
 store.init();
@@ -52,45 +51,120 @@ const app = express();
 app.set('trust proxy', true);
 app.use(express.json({ limit: '1mb' }));
 
-// 轻量访问口令（口令可在 App 内修改，存 data/auth.json，优先于环境变量）
-function currentPassword() {
-  return store.getPassword();
+// 多用户会话：token 只保存在服务内存，重启后需要重新登录
+const sessions = new Map();
+
+function sessionOf(req) {
+  const token = String(req.get('x-token') || req.query.token || '');
+  const sess = sessions.get(token);
+  if (!sess) return null;
+  const user = store.getUser(sess.userId);
+  return user ? { token, user } : null;
 }
 
 app.use((req, res, next) => {
-  const pwd = currentPassword();
-  if (!pwd) return next();
   if (!req.path.startsWith('/api')) return next();
-  if (req.path === '/api/auth') return next();
-  const token = req.get('x-token') || req.query.token;
-  if (token === pwd) return next();
-  return res.status(401).json({ error: '未授权', needAuth: true });
+  if (req.path === '/api/auth/login' || req.path === '/api/auth') return next();
+  const sess = sessionOf(req);
+  if (!sess) return res.status(401).json({ error: '未登录或登录已过期', needAuth: true });
+  req.session = sess;
+  req.user = sess.user;
+  next();
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const body = req.body || {};
+  const username = String(body.username || '').trim();
+  const password = String(body.password || '');
+  const user = store.getUserByName(username);
+  if (!user || !verifyLoginPassword(password, user)) return bad(res, '账号或密码不正确', 401);
+  const token = require('crypto').randomBytes(24).toString('hex');
+  sessions.set(token, { userId: user.id, createdAt: Date.now() });
+  res.json({ ok: true, token, user: publicUserSafe(user) });
 });
 
 app.get('/api/auth', (req, res) => {
-  const pwd = currentPassword();
-  const token = req.get('x-token') || req.query.token;
-  res.json({ ok: true, needAuth: !!pwd, authorized: !pwd || token === pwd });
+  const sess = sessionOf(req);
+  res.json({ ok: true, needAuth: true, authorized: !!sess, token: sess ? sess.token : '', user: sess ? publicUserSafe(sess.user) : null });
 });
 
-// 修改访问口令（旧口令 + 新口令 + 确认新口令）
-app.post('/api/auth/password', (req, res) => {
+app.post('/api/auth/logout', (req, res) => {
+  const sess = sessionOf(req);
+  if (sess) sessions.delete(sess.token);
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/account', (req, res) => {
   const body = req.body || {};
-  const oldPassword = String(body.oldPassword || '');
-  const newPassword = String(body.newPassword || '');
-  const confirmPassword = String(body.confirmPassword || body.newPassword || '');
-  const pwd = currentPassword();
-  if (pwd && oldPassword !== pwd) return bad(res, '旧口令不正确', 400);
-  if (newPassword.trim().length < 4) return bad(res, '新口令至少 4 位');
-  if (newPassword.length > 64) return bad(res, '新口令最多 64 位');
-  if (newPassword !== confirmPassword) return bad(res, '两次输入的新口令不一致');
   try {
-    store.setPassword(newPassword);
-    logBook.add('system', '访问口令已修改');
-    res.json({ ok: true, password: newPassword });
+    const user = store.changeAccount(req.user.id, {
+      oldPassword: String(body.oldPassword || ''),
+      newPassword: String(body.newPassword || ''),
+      username: String(body.username || ''),
+    });
+    res.json({ ok: true, user });
   } catch (e) {
-    return bad(res, e.message, 500);
+    return bad(res, e.message, 400);
   }
+});
+
+function verifyLoginPassword(password, user) {
+  return store.verifyUserPassword(password, user);
+}
+
+function publicUserSafe(user) {
+  const { id, username, role, createdAt } = user;
+  return { id, username, role, createdAt };
+}
+
+function requireAdmin(req, res) {
+  if (!req.user || req.user.role !== 'admin') {
+    bad(res, '需要管理员权限', 403);
+    return false;
+  }
+  return true;
+}
+
+// 管理员：用户管理、跨用户设备管理
+app.get('/api/admin/users', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json({ ok: true, users: store.listUsers() });
+});
+
+app.post('/api/admin/users', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const user = store.addUser(req.body || {});
+    res.json({ ok: true, user });
+  } catch (e) {
+    return bad(res, e.message, 400);
+  }
+});
+
+app.post('/api/admin/users/:id/reset-password', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const user = store.resetUserPassword(req.params.id, String((req.body || {}).password || ''));
+    res.json({ ok: true, user });
+  } catch (e) {
+    return bad(res, e.message, 400);
+  }
+});
+
+app.delete('/api/admin/users/:id', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const r = store.deleteUser(req.params.id);
+  if (!r.ok) return bad(res, r.error || '删除用户失败', 400);
+  evService.syncLinks();
+  bus.emit('event', { type: 'devices' });
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/devices', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const users = Object.fromEntries(store.listUsers().map((u) => [u.id, u.username]));
+  const devices = store.devices.map((d) => Object.assign(decorateDevice(d), { ownerName: users[d.ownerId] || '未知用户' }));
+  res.json({ ok: true, devices, users: store.listUsers() });
 });
 
 // ---------------- SSE ----------------
@@ -162,13 +236,20 @@ function decorateDevice(d) {
   });
 }
 
-function allDevices() {
-  // 按设备自己的排序值（order）输出，列表顺序与「设备管理」里排的一致
-  return store.devices.slice().map(decorateDevice);
+function isAdmin(req) {
+  return !!req.user && req.user.role === 'admin';
 }
 
-function allAutomations() {
-  return store.automations.map((a) => Object.assign({}, a, { triggerText: describeTrigger(a), actionText: describeAction(a) })).sort((a, b) => a.createdAt - b.createdAt);
+function allDevices(req) {
+  const admin = isAdmin(req);
+  return store.visibleDevices(req.user.id, admin).slice().map(decorateDevice);
+}
+
+function allAutomations(req) {
+  const admin = isAdmin(req);
+  return store.visibleAutomations(req.user.id, admin)
+    .map((a) => Object.assign({}, a, { triggerText: describeTrigger(a), actionText: describeAction(a) }))
+    .sort((a, b) => a.createdAt - b.createdAt);
 }
 
 function describeTrigger(a) {
@@ -200,14 +281,15 @@ function bad(res, msg, code = 400) {
 // ---------------- bootstrap ----------------
 app.get('/api/bootstrap', (req, res) => {
   res.json({
-    brokers: brokerList(),
-    devices: allDevices(),
-    automations: allAutomations(),
+    user: publicUserSafe(req.user),
+    brokers: brokerList(req),
+    devices: allDevices(req),
+    automations: allAutomations(req),
     mqtt: mqttService.snapshot(),
     version: APP_VERSION,
     retainDays: RETAIN_DAYS,
     serverNow: Date.now(),
-    authRequired: !!ACCESS_PASSWORD,
+    authRequired: true,
   });
 });
 
@@ -219,8 +301,8 @@ app.get('/api/logs', (req, res) => {
 app.get('/api/status', (req, res) => {
   res.json({
     mqtt: mqttService.snapshot(),
-    devices: allDevices(),
-    automations: allAutomations(),
+    devices: allDevices(req),
+    automations: allAutomations(req),
     version: APP_VERSION,
     uptime: Math.round(process.uptime()),
     retainDays: RETAIN_DAYS,
@@ -228,40 +310,46 @@ app.get('/api/status', (req, res) => {
 });
 
 // ---------------- brokers（每台设备可以挂到不同的 MQTT 服务器） ----------------
-function brokerList() {
-  return store.brokers.map((b) => {
+function brokerList(req) {
+  const admin = req ? isAdmin(req) : true;
+  const userId = req ? req.user.id : '';
+  return store.visibleBrokers(userId, admin).map((b) => {
     const link = mqttService.linkOf(b.id);
     return Object.assign({}, b, {
       status: link ? link.snapshot() : { status: 'idle', error: '', msgCount: 0, url: '' },
-      deviceCount: store.devices.filter((d) => d.brokerId === b.id).length,
+      deviceCount: store.devices.filter((d) => d.brokerId === b.id && (admin || d.ownerId === userId)).length,
     });
   });
 }
 
-app.get('/api/brokers', (req, res) => res.json({ brokers: brokerList(), mqtt: mqttService.snapshot() }));
+app.get('/api/brokers', (req, res) => res.json({ brokers: brokerList(req), mqtt: mqttService.snapshot() }));
 
 app.post('/api/brokers', (req, res) => {
   const body = req.body || {};
   if (!String(body.host || '').trim()) return bad(res, '请填写服务器地址');
   try {
+    if (!isAdmin(req)) body.ownerId = req.user.id;
+    else if (!store.getUser(String(body.ownerId || ''))) return bad(res, '所选归属用户不存在', 400);
     const b = store.addBroker(body);
     mqttService.reconfigureBroker(b.id);
-    res.json({ broker: brokerList().find((x) => x.id === b.id), mqtt: mqttService.snapshot() });
+    res.json({ broker: brokerList(req).find((x) => x.id === b.id), mqtt: mqttService.snapshot() });
   } catch (e) {
     return bad(res, e.message);
   }
 });
 
 app.put('/api/brokers/:id', (req, res) => {
+  if (!store.ownsBroker(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权操作该服务器', 403);
   const body = req.body || {};
   if ('host' in body && !String(body.host || '').trim()) return bad(res, '请填写服务器地址');
   const b = store.updateBroker(req.params.id, body);
   if (!b) return bad(res, '服务器不存在', 404);
   mqttService.reconfigureBroker(b.id);
-  res.json({ broker: brokerList().find((x) => x.id === b.id), mqtt: mqttService.snapshot() });
+  res.json({ broker: brokerList(req).find((x) => x.id === b.id), mqtt: mqttService.snapshot() });
 });
 
 app.delete('/api/brokers/:id', (req, res) => {
+  if (!store.ownsBroker(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权操作该服务器', 403);
   const r = store.deleteBroker(req.params.id);
   if (!r.ok) return bad(res, r.error || '删除失败');
   mqttService.syncLinks();
@@ -271,6 +359,7 @@ app.delete('/api/brokers/:id', (req, res) => {
 });
 
 app.post('/api/brokers/:id/reconnect', (req, res) => {
+  if (!store.ownsBroker(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权操作该服务器', 403);
   if (!store.getBroker(req.params.id)) return bad(res, '服务器不存在', 404);
   mqttService.reconfigureBroker(req.params.id);
   res.json({ mqtt: mqttService.snapshot() });
@@ -291,7 +380,7 @@ app.post('/api/mqtt/reconnect', (req, res) => {
 });
 
 // ---------------- devices ----------------
-app.get('/api/devices', (req, res) => res.json({ devices: allDevices() }));
+app.get('/api/devices', (req, res) => res.json({ devices: allDevices(req) }));
 
 function brokerTakenBy(brokerId, selfId) {
   if (!brokerId) return null;
@@ -311,6 +400,10 @@ app.post('/api/devices', (req, res) => {
     const taken = brokerTakenBy(body.brokerId, null);
     if (taken) return bad(res, `这台服务器已被「${taken.name}」占用，每台设备必须用自己独立的服务器连接`);
   }
+  if (!isAdmin(req)) body.ownerId = req.user.id;
+  else if (!store.getUser(String(body.ownerId || ''))) return bad(res, '所选归属用户不存在', 400);
+  body.ownerId = String(body.ownerId || req.user.id);
+  if (kind === 'mqtt' && body.brokerId && !store.ownsBroker(body.brokerId, req.user.id, isAdmin(req))) return bad(res, '无权使用该 MQTT 服务器', 403);
   const dev = store.addDevice(Object.assign({}, body, { kind }));
   if (kind === 'ev') {
     evService.syncLinks();
@@ -325,6 +418,7 @@ app.put('/api/devices/:id', (req, res) => {
   const body = req.body || {};
   const prev = store.getDevice(req.params.id);
   if (!prev) return bad(res, '设备不存在', 404);
+  if (!store.ownsDevice(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权操作该设备', 403);
   const kind = body.kind === 'ev' ? 'ev' : body.kind === 'mqtt' ? 'mqtt' : prev.kind || 'mqtt';
   if (kind === 'ev') {
     if (body.evAccount !== undefined && !String(body.evAccount || '').trim()) return bad(res, '请填写电动车账号');
@@ -346,6 +440,7 @@ app.put('/api/devices/:id', (req, res) => {
 });
 
 app.delete('/api/devices/:id', (req, res) => {
+  if (!store.ownsDevice(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权操作该设备', 403);
   const ok = store.deleteDevice(req.params.id);
   if (!ok) return bad(res, '设备不存在', 404);
   evService.syncLinks();
@@ -356,6 +451,7 @@ app.delete('/api/devices/:id', (req, res) => {
 app.get('/api/devices/:id/history', (req, res) => {
   const dev = store.getDevice(req.params.id);
   if (!dev) return bad(res, '设备不存在', 404);
+  if (!store.ownsDevice(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权查看该设备', 403);
   const days = Math.min(RETAIN_DAYS, Math.max(1, Number(req.query.days) || RETAIN_DAYS));
   const events = store.readHistory(dev.id, days);
   res.json({
@@ -376,6 +472,7 @@ app.post('/api/devices/:id/move', (req, res) => {
   const dir = String((req.body || {}).dir || '');
   if (dir !== 'up' && dir !== 'down') return bad(res, '排序方向不合法');
   if (!store.getDevice(req.params.id)) return bad(res, '设备不存在', 404);
+  if (!store.ownsDevice(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权操作该设备', 403);
   const list = store.moveDevice(req.params.id, dir);
   if (!list) return bad(res, '设备不存在', 404);
   bus.emit('event', { type: 'devices' });
@@ -385,6 +482,7 @@ app.post('/api/devices/:id/move', (req, res) => {
 app.post('/api/devices/:id/command', async (req, res) => {
   const dev = store.getDevice(req.params.id);
   if (!dev) return bad(res, '设备不存在', 404);
+  if (!store.ownsDevice(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权操作该设备', 403);
   let command = String((req.body || {}).command || '');
   if (!['on', 'off', 'toggle'].includes(command)) return bad(res, '指令不合法');
   try {
@@ -404,6 +502,7 @@ app.post('/api/devices/:id/command', async (req, res) => {
 app.get('/api/devices/:id/ev', (req, res) => {
   const dev = store.getDevice(req.params.id);
   if (!dev) return bad(res, '设备不存在', 404);
+  if (!store.ownsDevice(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权查看该设备', 403);
   if (dev.kind !== 'ev') return bad(res, '这台设备不是电动车', 400);
   res.json({ device: decorateDevice(dev), ev: evService.snapshotOf(dev.id) });
 });
@@ -411,6 +510,7 @@ app.get('/api/devices/:id/ev', (req, res) => {
 app.post('/api/devices/:id/ev/command', async (req, res) => {
   const dev = store.getDevice(req.params.id);
   if (!dev) return bad(res, '设备不存在', 404);
+  if (!store.ownsDevice(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权操作该设备', 403);
   if (dev.kind !== 'ev') return bad(res, '这台设备不是电动车', 400);
   const action = String((req.body || {}).action || '');
   if (!['find', 'saddle', 'saddleLock', 'saddleUnlock', 'lock', 'unlock', 'start'].includes(action)) {
@@ -430,51 +530,57 @@ app.post('/api/devices/:id/ev/command', async (req, res) => {
 });
 
 // ---------------- automations ----------------
-app.get('/api/automations', (req, res) => res.json({ automations: allAutomations() }));
+app.get('/api/automations', (req, res) => res.json({ automations: allAutomations(req) }));
 
 app.post('/api/automations', (req, res) => {
   const body = req.body || {};
   if (!String(body.name || '').trim()) return bad(res, '自动化名称不能为空');
   if (!String((body.action || {}).deviceId || '').trim()) return bad(res, '请选择要操作的设备');
+  if (!store.ownsDevice(body.action.deviceId, req.user.id, isAdmin(req))) return bad(res, '无权选择该设备', 403);
+  body.ownerId = req.user.id;
   const a = store.addAutomation(body);
   engine.reschedule(a);
   store.save();
   bus.emit('event', { type: 'automations' });
-  res.json({ automation: allAutomations().find((x) => x.id === a.id) });
+  res.json({ automation: allAutomations(req).find((x) => x.id === a.id) });
 });
 
 app.put('/api/automations/:id', (req, res) => {
+  if (!store.ownsAutomation(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权操作该自动化', 403);
   const a = store.updateAutomation(req.params.id, req.body || {});
   if (!a) return bad(res, '自动化不存在', 404);
   engine.reschedule(a);
   store.save();
   bus.emit('event', { type: 'automations' });
-  res.json({ automation: allAutomations().find((x) => x.id === a.id) });
+  res.json({ automation: allAutomations(req).find((x) => x.id === a.id) });
 });
 
 app.post('/api/automations/:id/toggle', (req, res) => {
   const a = store.getAutomation(req.params.id);
   if (!a) return bad(res, '自动化不存在', 404);
+  if (!store.ownsAutomation(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权操作该自动化', 403);
   a.enabled = !a.enabled;
   engine.reschedule(a);
   store.save();
   bus.emit('event', { type: 'automations' });
-  res.json({ automation: allAutomations().find((x) => x.id === a.id) });
+  res.json({ automation: allAutomations(req).find((x) => x.id === a.id) });
 });
 
 app.post('/api/automations/:id/run', async (req, res) => {
   const a = store.getAutomation(req.params.id);
   if (!a) return bad(res, '自动化不存在', 404);
+  if (!store.ownsAutomation(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权操作该自动化', 403);
   try {
     await engine.run(a, 'manual');
     store.save();
-    res.json({ ok: true, automation: allAutomations().find((x) => x.id === a.id) });
+    res.json({ ok: true, automation: allAutomations(req).find((x) => x.id === a.id) });
   } catch (e) {
     return bad(res, e.message, 502);
   }
 });
 
 app.delete('/api/automations/:id', (req, res) => {
+  if (!store.ownsAutomation(req.params.id, req.user.id, isAdmin(req))) return bad(res, '无权操作该自动化', 403);
   const ok = store.deleteAutomation(req.params.id);
   if (!ok) return bad(res, '自动化不存在', 404);
   bus.emit('event', { type: 'automations' });
@@ -486,7 +592,7 @@ app.get('/api/system', (req, res) => {
   const mem = process.memoryUsage();
   res.json({
     version: APP_VERSION,
-    image: process.env.IMAGE_NAME || 'ghcr.io/cnMeeko/mqtt-smart-home:latest',
+    image: process.env.IMAGE_NAME || 'ghcr.io/cnmeeko/phone-car-control:latest',
     node: process.version,
     uptime: Math.round(process.uptime()),
     startedAt: Date.now() - Math.round(process.uptime()) * 1000,
@@ -513,7 +619,7 @@ function cmpVersion(a, b) {
   return 0;
 }
 
-const OTA_NOTE = 'Docker 部署下已启用 Watchtower 监控，镜像发布后约 5 分钟内自动拉取并重启完成升级';
+const OTA_NOTE = 'Docker 镜像由 GitHub Actions 构建；Android APK 发布到 GitHub Releases，App 内可覆盖安装升级';
 
 function decodeXml(str) {
   return String(str || '')
@@ -595,6 +701,7 @@ app.use(
   })
 );
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
+app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'admin.html')));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
 
 app.use((err, req, res, next) => {
@@ -603,8 +710,8 @@ app.use((err, req, res, next) => {
 });
 
 const server = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`[app] mqtt-smart-home v${APP_VERSION} listening on :${PORT}  dir=${process.env.DATA_DIR || './data'}`);
-  console.log(`[app] github=${GH_REPO} auth=${ACCESS_PASSWORD ? 'on' : 'off'}`);
+  console.log(`[app] 手机控车 v${APP_VERSION} listening on :${PORT}  dir=${process.env.DATA_DIR || './data'}`);
+  console.log(`[app] github=${GH_REPO}`);
 });
 
 function shutdown(sig) {

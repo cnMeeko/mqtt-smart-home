@@ -36,29 +36,12 @@ function renderAutomationManageList(view) {
         <span class="me-ico">${a.enabled ? '⚡' : '⏸'}</span>
         <span class="me-text"><strong>${esc(a.name)}</strong><em>${esc(a.triggerText)} → ${esc(a.actionText)}</em></span>
         <button class="head-btn" data-edit="${a.id}">编辑</button>
-        <button class="head-btn" data-del="${a.id}" style="color:var(--red)">删除</button>
       </div>`
       )
       .join('') +
     `</div>`;
   $$('[data-edit]', view.body).forEach((b) =>
     b.addEventListener('click', () => openAutomationForm(b.getAttribute('data-edit'), () => renderAutomationManageList(view)))
-  );
-  $$('[data-del]', view.body).forEach((b) =>
-    b.addEventListener('click', async () => {
-      const id = b.getAttribute('data-del');
-      const a = S.automations.find((x) => x.id === id);
-      if (!confirm(`确定删除自动化「${a ? a.name : ''}」？`)) return;
-      try {
-        await api(`/api/automations/${id}`, { method: 'DELETE' });
-        await refreshAutomations();
-        renderAutomationManageList(view);
-        renderAutomations();
-        toast('已删除');
-      } catch (e) {
-        toast(e.message);
-      }
-    })
   );
 }
 

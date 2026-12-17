@@ -26,7 +26,7 @@ object Ota {
     // 更新包由主服务应用自己托管（同一镜像同一端口，路径 /app/version.json）；连不上再退回 GitHub Releases
     fun otaBase(): String {
         val b = Api.base.trim().trimEnd('/')
-        if (b.isEmpty()) return "http://bm35.cn:8899/app"
+        if (b.isEmpty()) return "http://bm35.cn:9988/app"
         return if (b.endsWith("/app")) b else "$b/app"
     }
 
@@ -43,7 +43,7 @@ object Ota {
     private suspend fun checkSelf(): Info? = withContext(Dispatchers.IO) {
         val url = otaBase() + "/version.json"
         val conn = URL(url).openConnection() as HttpURLConnection
-        conn.setRequestProperty("User-Agent", "SmartHome-Android")
+        conn.setRequestProperty("User-Agent", "PhoneCarControl-Android")
         conn.connectTimeout = 8000
         conn.readTimeout = 8000
         val code = conn.responseCode
@@ -59,7 +59,7 @@ object Ota {
 
     private suspend fun checkGithub(): Info? = withContext(Dispatchers.IO) {
         val conn = URL("https://api.github.com/repos/$REPO/releases/latest").openConnection() as HttpURLConnection
-        conn.setRequestProperty("User-Agent", "SmartHome-Android")
+        conn.setRequestProperty("User-Agent", "PhoneCarControl-Android")
         conn.setRequestProperty("Accept", "application/vnd.github+json")
         conn.connectTimeout = 12000
         conn.readTimeout = 15000
@@ -88,7 +88,7 @@ object Ota {
     suspend fun download(ctx: Context, info: Info, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
         if (info.url.isEmpty()) throw Exception("这个版本没有上传 APK")
         val conn = URL(info.url).openConnection() as HttpURLConnection
-        conn.setRequestProperty("User-Agent", "SmartHome-Android")
+        conn.setRequestProperty("User-Agent", "PhoneCarControl-Android")
         conn.instanceFollowRedirects = true
         conn.connectTimeout = 20000
         conn.readTimeout = 30000

@@ -113,7 +113,7 @@ object Api {
         }
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
         val text = stream?.let { BufferedReader(InputStreamReader(it, "UTF-8")).use { r -> r.readText() } } ?: ""
-        if (code == 401) throw ApiError(401, "口令不对或已失效")
+        if (code == 401) throw ApiError(401, "账号或密码不对，或登录已失效")
         if (code !in 200..299) {
             val msg = try {
                 JSONObject(text).optString("error", "请求失败($code)")
@@ -222,6 +222,22 @@ object Api {
         )
     }
 
+    fun login(username: String, password: String): JSONObject {
+        val body = JSONObject().put("username", username.trim()).put("password", password).toString()
+        return request("POST", "/api/auth/login", body)
+    }
+
+    fun logout() {
+        try { request("POST", "/api/auth/logout", "{}") } catch (_: Exception) {}
+    }
+
+    fun changeAccount(oldPassword: String, newPassword: String, username: String?): JSONObject {
+        val body = JSONObject().put("oldPassword", oldPassword)
+        if (!newPassword.isNullOrBlank()) body.put("newPassword", newPassword)
+        if (!username.isNullOrBlank()) body.put("username", username.trim())
+        return request("POST", "/api/auth/account", body.toString())
+    }
+
     fun logs(limit: Int = 200): List<LogItem> {
         val r = request("GET", "/api/logs?limit=$limit")
         val arr = r.optJSONArray("logs") ?: JSONArray()
@@ -263,6 +279,17 @@ object Prefs {
     fun setToken(v: String) {
         Api.token = v
         sp.edit().putString("token", v).apply()
+    }
+
+    fun setUsername(v: String) {
+        sp.edit().putString("username", v).apply()
+    }
+
+    fun username(): String = sp.getString("username", "") ?: ""
+
+    fun clear() {
+        Api.token = ""
+        sp.edit().remove("token").apply()
     }
 
     fun encode(s: String): String = try {

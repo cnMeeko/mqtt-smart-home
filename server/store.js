@@ -7,8 +7,6 @@ const crypto = require('crypto');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const HISTORY_DIR = path.join(DATA_DIR, 'history');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
-// 访问口令（可在 App 里修改，改完写这个文件，优先于环境变量 ACCESS_PASSWORD）
-const AUTH_FILE = path.join(DATA_DIR, 'auth.json');
 
 // 数据（执行记录）保留天数
 const RETAIN_DAYS = 30;
@@ -29,6 +27,36 @@ function normPayload(p, fallback) {
 
 function uid(n = 10) {
   return crypto.randomBytes(8).toString('hex').slice(0, n);
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(password), salt, 32).toString('hex');
+  return { salt, hash };
+}
+
+function verifyPassword(password, record) {
+  if (!record || !record.salt || !record.hash) return false;
+  const check = crypto.scryptSync(String(password), record.salt, 32).toString('hex');
+  return crypto.timingSafeEqual(Buffer.from(check, 'hex'), Buffer.from(record.hash, 'hex'));
+}
+
+function publicUser(u) {
+  if (!u) return null;
+  return {
+    id: u.id,
+    username: u.username,
+    role: u.role === 'admin' ? 'admin' : 'user',
+    createdAt: Number(u.createdAt) || 0,
+  };
+}
+
+function normalizeUser(input, base) {
+  const cfg = Object.assign({}, base || {}, input || {});
+  const id = String(cfg.id || '').trim() || uid(8);
+  const role = cfg.role === 'admin' ? 'admin' : 'user';
+  const username = String(cfg.username || '').trim().toLowerCase().replace(/^@/, '');
+  return { id, username, role, salt: cfg.salt || '', hash: cfg.hash || '', createdAt: Number(cfg.createdAt) || Date.now() };
 }
 
 function defaultBroker(name) {
@@ -78,12 +106,10 @@ class Store {
   constructor() {
     this.state = null;
     this._saveTimer = null;
-    this.password = String(process.env.ACCESS_PASSWORD || '');
   }
 
   init() {
     fs.mkdirSync(HISTORY_DIR, { recursive: true });
-    this.loadPassword();
     let loaded = null;
     if (fs.existsSync(STATE_FILE)) {
       try {
@@ -103,17 +129,26 @@ class Store {
     const brokers = rawBrokers
       .slice(0, 20)
       .map((b, i) => normalizeBroker(b, defaultBroker('服务器 ' + (i + 1))));
+    const users = Array.isArray(base.users) ? base.users.map((u) => normalizeUser(u)) : [];
+    if (!users.some((u) => u.role === 'admin')) {
+      const adminCred = hashPassword('admin');
+      users.unshift(Object.assign({ id: 'admin', username: 'admin', role: 'admin', createdAt: Date.now() }, adminCred));
+    }
+    const admin = users.find((u) => u.role === 'admin') || users[0];
     this.state = {
+      users,
       brokers,
       devices: Array.isArray(base.devices) ? base.devices : [],
       automations: Array.isArray(base.automations) ? base.automations : [],
       createdAt: base.createdAt || Date.now(),
     };
+    this.state.brokers.forEach((b) => { b.ownerId = b.ownerId || admin.id; });
     // 校验/补全设备字段
     this.state.devices = this.state.devices
       .filter((d) => d && d.id)
       .map((d) => ({
         id: d.id,
+        ownerId: d.ownerId || admin.id,
         kind: d.kind === 'ev' ? 'ev' : 'mqtt',
         evAccount: String(d.evAccount || ''),
         evPassword: String(d.evPassword || ''),
@@ -142,6 +177,7 @@ class Store {
     this.state.devices.forEach((d, i) => {
       d.order = i;
     });
+    this.state.automations = (this.state.automations || []).map((a) => Object.assign({}, a, { ownerId: a.ownerId || admin.id }));
 
     this.saveNow();
     this.prune();
@@ -167,38 +203,104 @@ class Store {
     return this.state.automations;
   }
 
-  // ---------- 访问口令（支持在 App 内修改） ----------
-  loadPassword() {
-    try {
-      if (fs.existsSync(AUTH_FILE)) {
-        const raw = JSON.parse(fs.readFileSync(AUTH_FILE, 'utf8'));
-        const pwd = String((raw && raw.password) || '');
-        if (pwd) this.password = pwd;
-      }
-    } catch (e) {
-      console.error('[store] load password failed:', e.message);
+  // ---------- users ----------
+  getUser(id) {
+    return this.state.users.find((u) => u.id === id) || null;
+  }
+
+  verifyUserPassword(password, user) {
+    return !!user && verifyPassword(password, user);
+  }
+
+  getUserByName(name) {
+    const n = String(name || '').trim().toLowerCase().replace(/^@/, '');
+    return this.state.users.find((u) => u.username.toLowerCase() === n) || null;
+  }
+
+  listUsers() {
+    return this.state.users.map(publicUser);
+  }
+
+  addUser(input) {
+    const username = String(input.username || '').trim().toLowerCase().replace(/^@/, '');
+    const password = String(input.password || '');
+    if (!username) throw new Error('账号不能为空');
+    if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) throw new Error('账号只能包含字母、数字、下划线、点或短横线');
+    if (password.length < 4) throw new Error('密码至少 4 位');
+    if (this.getUserByName(username)) throw new Error('账号已存在');
+    const role = input.role === 'admin' ? 'admin' : 'user';
+    const cred = hashPassword(password);
+    const user = Object.assign({ id: uid(8), role, username, createdAt: Date.now() }, cred);
+    this.state.users.push(user);
+    this.save();
+    return publicUser(user);
+  }
+
+  resetUserPassword(id, password) {
+    const user = this.getUser(id);
+    if (!user) throw new Error('用户不存在');
+    if (String(password || '').length < 4) throw new Error('密码至少 4 位');
+    Object.assign(user, hashPassword(password));
+    this.save();
+    return publicUser(user);
+  }
+
+  changeAccount(id, input) {
+    const user = this.getUser(id);
+    if (!user) throw new Error('用户不存在');
+    if (!verifyPassword(input.oldPassword, user)) throw new Error('旧密码不正确');
+    const newPassword = String(input.newPassword || '');
+    if (newPassword && newPassword.length < 4) throw new Error('新密码至少 4 位');
+    const username = String(input.username || user.username).trim().toLowerCase().replace(/^@/, '');
+    if (!username) throw new Error('账号不能为空');
+    if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) throw new Error('账号只能包含字母、数字、下划线、点或短横线');
+    const other = this.getUserByName(username);
+    if (other && other.id !== user.id) throw new Error('账号已被使用');
+    user.username = username;
+    if (newPassword) Object.assign(user, hashPassword(newPassword));
+    this.save();
+    return publicUser(user);
+  }
+
+  deleteUser(id) {
+    const user = this.getUser(id);
+    if (!user) return { ok: false, error: '用户不存在' };
+    const admins = this.state.users.filter((u) => u.role === 'admin');
+    if (user.role === 'admin' && admins.length <= 1) return { ok: false, error: '至少保留一个管理员' };
+    this.state.users = this.state.users.filter((u) => u.id !== id);
+    this.state.brokers = this.state.brokers.filter((b) => b.ownerId !== id);
+    this.state.automations = this.state.automations.filter((a) => a.ownerId !== id);
+    const removed = this.state.devices.filter((d) => d.ownerId === id).map((d) => d.id);
+    this.state.devices = this.state.devices.filter((d) => d.ownerId !== id);
+    for (const did of removed) {
+      try { fs.unlinkSync(this.historyFile(did)); } catch (_) {}
     }
+    this.save();
+    return { ok: true };
   }
 
-  getPassword() {
-    return this.password;
+  visibleBrokers(userId, isAdmin) {
+    return this.state.brokers.filter((b) => isAdmin || b.ownerId === userId);
   }
 
-  setPassword(pwd) {
-    this.password = String(pwd);
-    try {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      const tmp = AUTH_FILE + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({ password: this.password, updatedAt: Date.now() }, null, 2), { mode: 0o600 });
-      fs.renameSync(tmp, AUTH_FILE);
-    } catch (e) {
-      console.error('[store] save password failed:', e.message);
-      throw new Error('口令保存失败');
-    }
+  visibleDevices(userId, isAdmin) {
+    return this.state.devices.filter((d) => isAdmin || d.ownerId === userId);
   }
 
-  verifyPassword(pwd) {
-    return !!this.password && String(pwd) === this.password;
+  visibleAutomations(userId, isAdmin) {
+    return this.state.automations.filter((a) => isAdmin || a.ownerId === userId);
+  }
+
+  ownsBroker(id, userId, isAdmin) {
+    return isAdmin || !!(this.getBroker(id) && this.getBroker(id).ownerId === userId);
+  }
+
+  ownsDevice(id, userId, isAdmin) {
+    return isAdmin || !!(this.getDevice(id) && this.getDevice(id).ownerId === userId);
+  }
+
+  ownsAutomation(id, userId, isAdmin) {
+    return isAdmin || !!(this.getAutomation(id) && this.getAutomation(id).ownerId === userId);
   }
 
   saveNow() {
@@ -233,6 +335,8 @@ class Store {
     if (this.state.brokers.length >= 20) throw new Error('最多支持 20 台 MQTT 服务器');
     const b = normalizeBroker(input || {}, defaultBroker('服务器 ' + (this.state.brokers.length + 1)));
     b.id = uid(8);
+    const adminId = (this.state.users.find((u) => u.role === 'admin') || {}).id || 'admin';
+    b.ownerId = String(input.ownerId || '') || adminId;
     this.state.brokers.push(b);
     this.save();
     return b;
@@ -272,8 +376,10 @@ class Store {
   addDevice(input) {
     const brokerId = this.state.brokers.some((b) => b.id === input.brokerId) ? input.brokerId : this.state.brokers[0].id;
     const kind = input.kind === 'ev' ? 'ev' : 'mqtt';
+    const adminId = (this.state.users.find((u) => u.role === 'admin') || {}).id || 'admin';
     const dev = {
       id: uid(10),
+      ownerId: String(input.ownerId || '') || adminId,
       kind,
       evAccount: kind === 'ev' ? String(input.evAccount || '').trim() : '',
       evPassword: kind === 'ev' ? String(input.evPassword || '') : '',
@@ -497,6 +603,7 @@ class Store {
     const act = a.action || {};
     return {
       id: a.id,
+      ownerId: String(a.ownerId || ''),
       name: String(a.name || '').trim() || '未命名自动化',
       enabled: a.enabled !== false,
       trigger,

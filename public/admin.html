@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>手机控车 · 管理</title>
+<link rel="stylesheet" href="/style.css?v=1.5.3" />
+</head>
+<body>
+<div id="app" class="app" style="display:block;padding:16px">
+  <header class="topbar">
+    <div class="topbar-main">
+      <h1>用户与设备管理</h1>
+      <p class="sub">多人账号隔离 · 默认管理员 admin / admin</p>
+    </div>
+    <div style="display:flex;gap:10px">
+      <button class="btn ghost" id="btnBack">返回面板</button>
+      <button class="btn ghost" id="btnLogout">退出登录</button>
+    </div>
+  </header>
+
+  <section class="me-card" style="margin:12px 0">
+    <div class="form-title">添加用户</div>
+    <div class="form-card" style="box-shadow:none;padding:0">
+      <div class="field col"><label>账号</label><input id="newUserName" placeholder="字母/数字/下划线，至少 3 位" /></div>
+      <div class="field col"><label>初始密码</label><input id="newUserPass" type="password" placeholder="至少 4 位" /></div>
+      <div class="field col"><label>角色</label><select id="newUserRole"><option value="user" selected>普通用户</option><option value="admin">管理员</option></select></div>
+      <button class="btn primary" id="btnAddUser">添加用户</button>
+    </div>
+  </section>
+
+  <section class="me-card" style="margin:12px 0">
+    <div class="form-title">管理员账号</div>
+    <div class="form-card" style="box-shadow:none;padding:0">
+      <div class="field col"><label>管理员账号（可留空保持不变）</label><input id="adminUser" autocomplete="username" /></div>
+      <div class="field col"><label>旧密码</label><input id="adminOld" type="password" autocomplete="current-password" /></div>
+      <div class="field col"><label>新密码（可留空保持不变）</label><input id="adminNew" type="password" autocomplete="new-password" /></div>
+      <div class="field col"><label>确认新密码</label><input id="adminConfirm" type="password" autocomplete="new-password" /></div>
+      <button class="btn primary" id="btnAdminAccount">保存管理员账号密码</button>
+    </div>
+  </section>
+
+  <section class="me-card" style="margin:12px 0">
+    <div class="form-title">用户列表</div>
+    <div id="userList" class="me-list"></div>
+  </section>
+
+  <section class="me-card" style="margin:12px 0">
+    <div class="form-title">添加设备（电动车）</div>
+    <div class="form-card" style="box-shadow:none;padding:0">
+      <div class="field col"><label>归属用户</label><select id="deviceOwner"></select></div>
+      <div class="field col"><label>设备名称</label><input id="deviceName" placeholder="例如：我的电动车" /></div>
+      <div class="field col"><label>电动车账号</label><input id="evAccount" placeholder="手机号或邮箱" /></div>
+      <div class="field col"><label>电动车密码</label><input id="evPassword" type="password" /></div>
+      <div class="field col"><label>车辆编号（可留空）</label><input id="evMachineNo" placeholder="自动取第一台车" /></div>
+      <button class="btn primary" id="btnAddDevice">添加设备</button>
+    </div>
+  </section>
+
+  <section class="me-card" style="margin:12px 0">
+    <div class="form-title">设备列表</div>
+    <div id="deviceList" class="me-list"></div>
+  </section>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="/app-admin.js?v=1.5.3"></script>
+</body>
+</html>

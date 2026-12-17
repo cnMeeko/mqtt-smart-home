@@ -84,13 +84,13 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p out
-          cp android/app/build/outputs/apk/release/app-release.apk "out/SmartHome-${{ steps.ver.outputs.version }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "out/PhoneCarControl-${{ steps.ver.outputs.version }}.apk"
           ls -l out
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SmartHome-${{ steps.ver.outputs.version }}
+          name: PhoneCarControl-${{ steps.ver.outputs.version }}
           path: out/*.apk
           overwrite: true
 
@@ -98,12 +98,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
-          name: MQTT 智能家居 v${{ steps.ver.outputs.version }}
+          name: 手机控车 v${{ steps.ver.outputs.version }}
           body: |
             原生 Android 客户端（Kotlin + Jetpack Compose，非 WebView），与手机网页版功能对齐，支持应用内 OTA 升级。
 
-            安装包同时托管在自有服务器：`http://bm35.cn:8899/app/SmartHome-${{ steps.ver.outputs.version }}.apk`
-          files: out/SmartHome-${{ steps.ver.outputs.version }}.apk
+            安装包同时托管在自有服务器：`http://bm35.cn:9988/app/PhoneCarControl-${{ steps.ver.outputs.version }}.apk`
+          files: out/PhoneCarControl-${{ steps.ver.outputs.version }}.apk
           fail_on_unmatched_files: true
           overwrite_files: true
           make_latest: true

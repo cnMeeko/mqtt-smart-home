@@ -10,7 +10,7 @@ async function openAbout() {
   view.body.innerHTML = `
     <div class="form-card" style="text-align:center;padding:22px 16px">
       <div style="font-size:42px">🏠</div>
-      <div style="font-size:18px;font-weight:700;margin-top:6px">MQTT 智能家居</div>
+      <div style="font-size:18px;font-weight:700;margin-top:6px">手机控车</div>
       <div class="sub" style="margin-top:4px">版本 v${esc(S.version)}</div>
     </div>
     <div class="form-card">
@@ -29,7 +29,7 @@ async function openAbout() {
     <div class="sheet-foot" style="background:transparent;border:none;padding:0 0 8px">
       <button class="btn block ghost" id="btnCheck">检查更新</button>
     </div>
-    <p class="note">本程序由 GitHub Actions 构建 Docker 镜像，服务器上通过 Watchtower 监控 latest 标签；发布新版本后约 5 分钟内自动拉取镜像并重启完成 OTA 升级，无需手动操作。</p>
+    <p class="note">后端 Docker 镜像由 GitHub Actions 构建；手机 APK 发布到 GitHub Releases，App 内检查更新后可覆盖安装，无需卸载重装。</p>
   `;
   $('#btnCheck', view.body).addEventListener('click', async () => {
     const btn = $('#btnCheck', view.body);
@@ -44,7 +44,7 @@ async function openAbout() {
         box.innerHTML += `<div class="kv"><span>最新版本</span><b style="color:var(--green)">v${esc(r.latest)} <span class="badge new">可更新</span></b></div>
         <div class="kv"><span>发布时间</span><b>${esc(fmtDateTime(new Date(r.publishedAt).getTime()))}</b></div>`;
         view.body.querySelector('.note').insertAdjacentHTML('beforebegin', `<div class="form-card" style="padding:14px"><div style="font-size:13.5px;line-height:1.7;white-space:pre-wrap">${esc((r.body || '').slice(0, 500))}</div></div>`);
-        toast('发现新版本，Watchtower 将自动升级');
+        toast('发现新版本，可在 App 内检查更新并覆盖安装')
       } else {
         box.innerHTML += `<div class="kv"><span>检查结果</span><b style="color:var(--green)">已是最新版本</b></div>`;
         toast('已是最新版本');
@@ -75,6 +75,7 @@ $$('.me-row[data-go]').forEach((r) =>
     else if (go === 'logs') openLogs();
     else if (go === 'api') openApiDoc();
     else if (go === 'pwd') openChangePassword();
+    else if (go === 'admin') location.href = '/admin';
     else if (go === 'about') openAbout();
   })
 );

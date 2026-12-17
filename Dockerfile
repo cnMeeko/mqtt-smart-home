@@ -6,12 +6,12 @@ RUN npm install --omit=dev --no-audit --no-fund
 
 FROM node:22-alpine
 ARG APP_VERSION=1.0.0
-ARG IMAGE_NAME=ghcr.io/cnmeeko/mqtt-smart-home:latest
+ARG IMAGE_NAME=ghcr.io/cnmeeko/phone-car-control:latest
 ARG BUILD_REVISION=
 ENV NODE_ENV=production \
     TZ=Asia/Shanghai \
     DATA_DIR=/data \
-    PORT=8080 \
+    PORT=9988 \
     APP_VERSION=${APP_VERSION} \
     IMAGE_NAME=${IMAGE_NAME} \
     BUILD_REVISION=${BUILD_REVISION}
@@ -27,11 +27,11 @@ COPY public ./public
 RUN mkdir -p /data && chown -R app:app /app /data
 USER app
 
-EXPOSE 8080
+EXPOSE 9988
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:8080/api/auth >/dev/null 2>&1 || exit 1
+  CMD wget -qO- http://127.0.0.1:9988/api/auth >/dev/null 2>&1 || exit 1
 
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "server/index.js"]

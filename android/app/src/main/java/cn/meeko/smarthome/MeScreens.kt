@@ -66,7 +66,8 @@ fun MeScreen(
     onLogs: () -> Unit,
     onApiDoc: () -> Unit,
     onChangePwd: () -> Unit,
-    onAbout: () -> Unit
+    onAbout: () -> Unit,
+    onLogout: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         Spacer(Modifier.height(8.dp))
@@ -79,10 +80,11 @@ fun MeScreen(
         }
         Spacer(Modifier.height(10.dp))
         Card(colors = CardDefaults.cardColors(containerColor = C.card), shape = RoundedCornerShape(16.dp)) {
-            MeRow("🔑", "修改密码", "修改访问口令", onChangePwd)
+            MeRow("🔑", "修改账号密码", "验证旧密码后修改账号或密码", onChangePwd)
             MeRow("🔌", "API 文档", "开发手机 App 用的接口说明", onApiDoc)
             MeRow("📝", "日志", "设备连接 · 开关 · 自动化执行", onLogs)
             MeRow("ℹ️", "关于", "v" + state.version.ifEmpty { Ota.currentVersion() }, onAbout)
+            MeRow("🚪", "退出登录", "退出当前账号并返回登录页", onLogout)
         }
         Spacer(Modifier.height(12.dp))
         Text("执行记录保留 ${state.retainDays} 天 · 数据存于服务器本地", color = C.muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())

@@ -1,6 +1,6 @@
 {
-  "version": "1.5.2",
-  "url": "http://bm35.cn:8899/app/SmartHome-1.5.2.apk",
-  "notes": "修复登录 no protocol；修复卡顿与我的页按钮点不动（页面栈改为可观察状态、子页面暂停轮询、无变化不重组）",
-  "size": 6006517
+  "version": "1.5.3",
+  "url": "https://github.com/cnMeeko/mqtt-smart-home/releases/download/v1.5.3/PhoneCarControl-1.5.3.apk",
+  "notes": "多人账号隔离、管理员后台、手机控车客户端；签名与旧版保持一致，可覆盖安装升级。",
+  "size": 0
 }

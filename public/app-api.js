@@ -6,10 +6,12 @@ const API_BASE_NOTE = '所有接口都在同一个服务器地址下，路径以
 const API_SECTIONS = [
   {
     title: '鉴权',
-    note: '设置过访问口令的服务器，除 /api/auth 外的所有 /api/* 都要带口令；App 里把用户输入的口令存本地，每次请求带上即可。',
+    note: '除登录接口外，所有 /api/* 请求都要在请求头带上登录返回的 token；App 里把 token 存本地，每次请求带上即可。',
     rows: [
-      ['GET', '/api/auth?token=<口令>', '校验口令，返回 {ok, needAuth, authorized}'],
-      ['POST', '/api/auth/password', '改口令：{oldPassword, newPassword, confirmPassword}'],
+      ['POST', '/api/auth/login', '账号密码登录：{username, password}，返回 {token, user}'],
+      ['GET', '/api/auth', '校验当前 token，返回 {authorized, user}'],
+      ['POST', '/api/auth/account', '修改账号或密码：{oldPassword, newPassword?, username?}，返回 {user}'],
+      ['POST', '/api/auth/logout', '退出当前登录'],
     ],
   },
   {
@@ -96,7 +98,7 @@ function openApiDoc() {
     <div class="form-card api-sec">
       <div class="form-title">实时事件（SSE）</div>
       <div class="api-note">连上 /api/events 后，服务器会持续推 JSON 行；断线浏览器会自动重连，App 侧建议自己实现重连（3 秒一次）。</div>
-      <pre class="api-code">GET /api/events?token=口令
+      <pre class="api-code">GET /api/events?token=登录令牌
 
 data: {"type":"hello","at":1796364252000}
 data: {"type":"device","id":"xxx","state":"on","src":"mqtt","at":1796364252000}
@@ -109,29 +111,31 @@ data: {"type":"log","entry":{"id":"...","t":1796364252000,"type":"state","text":
     <div class="form-card api-sec">
       <div class="form-title">示例：打开一台设备</div>
       <pre class="api-code">curl -X POST "http://你的服务器/api/devices/&lt;设备id&gt;/command" \\
-  -H "x-token: 你的口令" \\
+  -H "x-token: 你的登录令牌" \\
   -H "Content-Type: application/json" \\
   -d '{"command":"on"}'
 
 返回 {"ok":true,"state":"on","action":"","device":{...}}</pre>
       <div class="form-title" style="margin-top:12px">示例：读全部设备</div>
-      <pre class="api-code">curl "http://你的服务器/api/devices" -H "x-token: 你的口令"</pre>
+      <pre class="api-code">curl "http://你的服务器/api/devices" -H "x-token: 你的登录令牌"</pre>
     </div>
-    <p class="note">这份文档只列了 App 会用到的接口；开发时先用 /api/auth 校验口令，再拉 /api/bootstrap，之后用 SSE 做实时刷新。</p>
+    <p class="note">这份文档只列了 App 会用到的接口；开发时先用 POST /api/auth/login 完成账号密码登录并取得 token，再拉 /api/bootstrap，之后用 SSE 做实时刷新。</p>
   `;
   view.body.innerHTML = html;
 }
 
-/* ================= 修改密码 ================= */
+/* ================= 修改账号密码 ================= */
 function openChangePassword() {
-  const view = openSheet('修改密码', null, { leftLabel: '返回', rightLabel: '保存', rightClass: 'primary' });
+  const view = openSheet('修改账号密码', null, { leftLabel: '返回', rightLabel: '保存', rightClass: 'primary' });
+  const currentName = (S.user && S.user.username) || '';
   view.body.innerHTML = `
     <div class="form-card">
-      <div class="field"><label>旧密码</label><input id="pOld" type="password" placeholder="当前访问口令" autocomplete="current-password"/></div>
-      <div class="field"><label>新密码</label><input id="pNew" type="password" placeholder="至少 4 位" autocomplete="new-password"/></div>
+      <div class="field"><label>账号（可留空保持不变）</label><input id="pUser" type="text" value="${esc(currentName)}" placeholder="要修改的新账号" autocomplete="username"/></div>
+      <div class="field"><label>旧密码</label><input id="pOld" type="password" placeholder="验证当前密码" autocomplete="current-password"/></div>
+      <div class="field"><label>新密码（可留空保持不变）</label><input id="pNew" type="password" placeholder="至少 4 位" autocomplete="new-password"/></div>
       <div class="field"><label>确认新密码</label><input id="pConfirm" type="password" placeholder="再输一次新密码" autocomplete="new-password"/></div>
     </div>
-    <p class="note">改完立即生效，手机上的登录状态会自动更新；如果别的设备还留着旧口令，需要重新登录一次。</p>
+    <p class="note">必须验证旧密码；账号或密码修改后，其他设备需要重新登录。</p>
   `;
   $$('input', view.body).forEach((el) =>
     el.addEventListener('keydown', (e) => {
@@ -139,23 +143,23 @@ function openChangePassword() {
     })
   );
   view.el.querySelector('[data-act="right"]').onclick = async () => {
+    const username = $('#pUser', view.body).value.trim();
     const oldPassword = $('#pOld', view.body).value;
     const newPassword = $('#pNew', view.body).value;
     const confirmPassword = $('#pConfirm', view.body).value;
     if (!oldPassword) return toast('请填写旧密码');
-    if (newPassword.trim().length < 4) return toast('新密码至少 4 位');
-    if (newPassword !== confirmPassword) return toast('两次输入的新密码不一致');
+    if (newPassword && newPassword.trim().length < 4) return toast('新密码至少 4 位');
+    if (newPassword && newPassword !== confirmPassword) return toast('两次输入的新密码不一致');
     const btn = view.el.querySelector('[data-act="right"]');
     btn.disabled = true;
     btn.textContent = '保存中…';
     try {
-      const r = await api('/api/auth/password', {
+      const r = await api('/api/auth/account', {
         method: 'POST',
-        body: JSON.stringify({ oldPassword, newPassword, confirmPassword }),
+        body: JSON.stringify({ username, oldPassword, newPassword }),
       });
-      TOKEN = (r && r.password) || newPassword;
-      localStorage.setItem('home_token', TOKEN);
-      toast('密码已修改');
+      S.user = r.user;
+      toast('账号密码已修改');
       view.close();
       setTimeout(() => location.reload(), 600);
     } catch (e) {

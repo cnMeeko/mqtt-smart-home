@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -225,7 +226,15 @@ fun AppRoot() {
                         onLogs = { stack.add(Screen.Logs) },
                         onApiDoc = { stack.add(Screen.ApiDoc) },
                         onChangePwd = { stack.add(Screen.ChangePwd) },
-                        onAbout = { stack.add(Screen.About) }
+                        onAbout = { stack.add(Screen.About) },
+                        onLogout = {
+                            scope.launch {
+                                Api.logout()
+                                Prefs.clear()
+                                stack.clear()
+                                state.authed = false
+                            }
+                        }
                     )
                 }
                 is Screen.Ev -> EvScreen(state, cur.id) { stack.removeAt(stack.lastIndex) }
@@ -281,20 +290,23 @@ fun TabItem(label: String, active: Boolean, onClick: () -> Unit) {
 
 @Composable
 fun LoginScreen(state: AppState, onOk: () -> Unit) {
-    var base by remember { mutableStateOf(Api.base.ifEmpty { "http://bm35.cn:8899" }) }
-    var pwd by remember { mutableStateOf(Api.token) }
+    var base by remember { mutableStateOf(Api.base.ifEmpty { "http://bm35.cn:9988" }) }
+    var username by remember { mutableStateOf(Prefs.username()) }
+    var pwd by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp), verticalArrangement = Arrangement.Center) {
-        Text("MQTT 智能家居", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = C.text)
+        Text("手机控车", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = C.text)
         Spacer(Modifier.height(6.dp))
-        Text("输入服务器地址与访问口令", color = C.muted, fontSize = 13.sp)
+        Text("输入服务器地址、账号和密码", color = C.muted, fontSize = 13.sp)
         Spacer(Modifier.height(22.dp))
         OutlinedTextField(base, { base = it }, label = { Text("服务器地址") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(pwd, { pwd = it }, label = { Text("访问口令") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(username, { username = it }, label = { Text("账号") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(pwd, { pwd = it }, label = { Text("密码") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
         if (err.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text(err, color = C.red, fontSize = 12.5.sp)
@@ -304,28 +316,23 @@ fun LoginScreen(state: AppState, onOk: () -> Unit) {
             onClick = {
                 val b = base.trim()
                 if (b.isEmpty()) { err = "请填写服务器地址"; return@Button }
+                if (username.trim().isEmpty()) { err = "请填写账号"; return@Button }
+                if (pwd.isEmpty()) { err = "请填写密码"; return@Button }
                 if (!b.startsWith("http://") && !b.startsWith("https://")) {
                     err = "地址要以 http:// 或 https:// 开头"
                     return@Button
                 }
                 busy = true
                 err = ""
-                // 关键：先把地址交给 Api，否则请求会变成 "/api/auth" 报 no protocol
                 Api.base = b.trimEnd('/')
                 scope.launch {
                     try {
-                        val r = withContext(Dispatchers.IO) {
-                            Api.request("GET", "/api/auth", tokenOverride = pwd)
-                        }
-                        if (r.optBoolean("authorized", false)) {
-                            Prefs.setBase(b)
-                            Prefs.setToken(pwd)
-                            busy = false
-                            onOk()
-                        } else {
-                            busy = false
-                            err = if (r.optBoolean("needAuth", false)) "口令不对" else "服务器没有开启口令，随便填即可"
-                        }
+                        val r = withContext(Dispatchers.IO) { Api.login(username, pwd) }
+                        Prefs.setBase(b)
+                        Prefs.setToken(r.optString("token", ""))
+                        Prefs.setUsername(username.trim())
+                        busy = false
+                        onOk()
                     } catch (e: Exception) {
                         busy = false
                         err = e.message ?: "连接失败"

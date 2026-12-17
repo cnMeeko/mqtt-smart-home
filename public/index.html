@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f5f6f8" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-<title>MQTT 智能家居</title>
+<title>手机控车</title>
 <link rel="stylesheet" href="/style.css?v=1.4.1" />
 <style>
   /* 三个页面统一：标题下方、卡片之间、卡片内部都收紧 */
@@ -79,10 +79,11 @@
 
 <div id="login" class="login" hidden>
   <div class="login-card">
-    <div class="login-logo">🏠</div>
-    <h2>MQTT 智能家居</h2>
-    <p class="login-tip">请输入访问口令</p>
-    <input id="loginPwd" type="password" inputmode="numeric" placeholder="访问口令" autocomplete="off" />
+    <div class="login-logo">🚗</div>
+    <h2>手机控车</h2>
+    <p class="login-tip">请输入账号和密码</p>
+    <input id="loginUser" type="text" placeholder="账号" autocomplete="username" />
+    <input id="loginPwd" type="password" placeholder="密码" autocomplete="current-password" />
     <button id="loginBtn" class="btn primary">进入</button>
     <p id="loginErr" class="login-err"></p>
   </div>
@@ -145,7 +146,12 @@
         <div class="me-card">
           <button class="me-row" data-go="pwd">
             <span class="me-ico">🔑</span>
-            <span class="me-text"><strong>修改密码</strong><em>修改访问口令</em></span>
+            <span class="me-text"><strong>修改账号密码</strong><em>验证旧密码后修改</em></span>
+            <span class="chev">›</span>
+          </button>
+          <button class="me-row" data-go="admin" id="adminRow" hidden>
+            <span class="me-ico">👥</span>
+            <span class="me-text"><strong>用户与设备管理</strong><em>多人隔离管理</em></span>
             <span class="chev">›</span>
           </button>
           <button class="me-row" data-go="api">
@@ -196,7 +202,7 @@
 <script src="/app-automation.js?v=1.4.1"></script>
 <script src="/app-ev.js?v=1.4.1"></script>
 <script src="/app-log.js?v=1.4.1"></script>
-<script src="/app-api.js?v=1.4.1"></script>
-<script src="/app-about.js?v=1.4.1"></script>
+<script src="/app-api.js?v=1.5.3"></script>
+<script src="/app-about.js?v=1.5.3"></script>
 </body>
 </html>

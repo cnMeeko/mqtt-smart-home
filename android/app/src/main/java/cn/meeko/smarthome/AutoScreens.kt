@@ -79,36 +79,6 @@ fun AutoScreen(state: AppState, onAdd: () -> Unit) {
                             })
                         }
                         Text("${a.triggerText} → ${a.actionText}", color = C.muted, fontSize = 12.5.sp, modifier = Modifier.padding(top = 4.dp))
-                        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        try {
-                                            withContext(Dispatchers.IO) { Api.request("POST", "/api/automations/${a.id}/run") }
-                                            state.toast("已执行一次")
-                                            state.refresh()
-                                        } catch (e: Exception) {
-                                            state.toast(e.message ?: "执行失败")
-                                        }
-                                    }
-                                },
-                                shape = RoundedCornerShape(10.dp), modifier = Modifier.height(34.dp), contentPadding = PaddingValues(horizontal = 12.dp)
-                            ) { Text("立即执行", fontSize = 12.5.sp, color = C.text) }
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        try {
-                                            withContext(Dispatchers.IO) { Api.request("DELETE", "/api/automations/${a.id}") }
-                                            state.refresh()
-                                            state.toast("已删除")
-                                        } catch (e: Exception) {
-                                            state.toast(e.message ?: "删除失败")
-                                        }
-                                    }
-                                },
-                                shape = RoundedCornerShape(10.dp), modifier = Modifier.height(34.dp), contentPadding = PaddingValues(horizontal = 12.dp)
-                            ) { Text("删除", fontSize = 12.5.sp, color = C.red) }
-                        }
                     }
                 }
             }

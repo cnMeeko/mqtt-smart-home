@@ -110,8 +110,10 @@ fun LogsScreen(state: AppState, onBack: () -> Unit) {
 
 private val API_ROWS = listOf(
     "鉴权" to listOf(
-        "GET  /api/auth?token=口令 —— 校验口令，返回 {ok, needAuth, authorized}",
-        "POST /api/auth/password —— 改口令 {oldPassword, newPassword, confirmPassword}"
+        "POST /api/auth/login —— 账号密码登录 {username, password}，返回 {token, user}",
+        "GET  /api/auth —— 校验当前 token",
+        "POST /api/auth/account —— 修改账号或密码 {oldPassword, newPassword?, username?}",
+        "POST /api/auth/logout —— 退出登录"
     ),
     "总览 / 状态" to listOf(
         "GET /api/bootstrap —— 全量数据：brokers / devices / automations / version",
@@ -136,9 +138,7 @@ private val API_ROWS = listOf(
     "自动化" to listOf(
         "GET /api/automations —— 列表",
         "POST /api/automations —— 新增 {name, trigger, action}",
-        "POST /api/automations/:id/toggle —— 启停",
-        "POST /api/automations/:id/run —— 立即执行一次",
-        "DELETE /api/automations/:id —— 删除"
+        "POST /api/automations/:id/toggle —— 启停"
     ),
     "MQTT 服务器" to listOf(
         "GET /api/brokers —— 服务器列表（每台设备一个）",
@@ -153,7 +153,7 @@ fun ApiDocScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         PageHeader("API 文档", "HTTP + JSON · 请求头 x-token", onBack = onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
-            Text("手机 App 开发用：先 GET /api/auth 校验口令，再拉 /api/bootstrap，之后用 SSE 或轮询做实时刷新。所有 /api/* 除 /api/auth 外都要带 x-token。", color = C.muted, fontSize = 12.5.sp)
+            Text("手机 App 开发用：先 POST /api/auth/login 取得 token，再拉 /api/bootstrap，之后用 SSE 或轮询做实时刷新。除登录外都要带 x-token。", color = C.muted, fontSize = 12.5.sp)
             Spacer(Modifier.height(10.dp))
             for ((title, rows) in API_ROWS) {
                 Card(colors = CardDefaults.cardColors(containerColor = C.card), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -173,21 +173,24 @@ fun ApiDocScreen(onBack: () -> Unit) {
     }
 }
 
-/* ================= 修改密码 ================= */
+/* ================= 修改账号密码 ================= */
 
 @Composable
 fun ChangePwdScreen(state: AppState, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    var account by remember { mutableStateOf(Prefs.username()) }
     var old by remember { mutableStateOf("") }
     var new by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
-        PageHeader("修改密码", "改完立即生效", onBack = onBack)
+        PageHeader("修改账号密码", "必须验证旧密码", onBack = onBack)
         Column(Modifier.padding(horizontal = 14.dp)) {
             Card(colors = CardDefaults.cardColors(containerColor = C.card), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
+                    OutlinedTextField(account, { account = it }, label = { Text("账号（可留空保持不变）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(10.dp))
                     FieldPwd("旧密码", old) { old = it }
                     FieldPwd("新密码", new) { new = it }
                     FieldPwd("确认新密码", confirm) { confirm = it }
@@ -197,17 +200,16 @@ fun ChangePwdScreen(state: AppState, onBack: () -> Unit) {
             Button(
                 onClick = {
                     if (old.isEmpty()) { state.toast("请填写旧密码"); return@Button }
-                    if (new.trim().length < 4) { state.toast("新密码至少 4 位"); return@Button }
-                    if (new != confirm) { state.toast("两次输入的新密码不一致"); return@Button }
+                    if (new.isNotBlank() && new.trim().length < 4) { state.toast("新密码至少 4 位"); return@Button }
+                    if (new.isNotBlank() && new != confirm) { state.toast("两次输入的新密码不一致"); return@Button }
+                    if (account.isBlank() && new.isBlank()) { state.toast("请填写要修改的账号或新密码"); return@Button }
                     busy = true
                     scope.launch {
                         try {
-                            val body = JSONObject().apply {
-                                put("oldPassword", old); put("newPassword", new); put("confirmPassword", confirm)
-                            }.toString()
-                            val r = withContext(Dispatchers.IO) { Api.request("POST", "/api/auth/password", body) }
-                            Prefs.setToken(r.optString("password", new))
-                            state.toast("密码已修改")
+                            val r = withContext(Dispatchers.IO) { Api.changeAccount(old, new, account) }
+                            val user = r.optJSONObject("user")
+                            if (user != null) Prefs.setUsername(user.optString("username", account.trim()))
+                            state.toast("账号密码已修改")
                             busy = false
                             onBack()
                         } catch (e: Exception) {
@@ -221,7 +223,7 @@ fun ChangePwdScreen(state: AppState, onBack: () -> Unit) {
                 shape = RoundedCornerShape(12.dp)
             ) { Text(if (busy) "保存中…" else "保存", fontSize = 15.sp) }
             Spacer(Modifier.height(10.dp))
-            Text("改完手机上会自动换用新口令；别的设备还留着旧口令的话需要重新登录。", color = C.muted, fontSize = 12.sp)
+            Text("账号或密码修改后，其他设备需要重新登录。", color = C.muted, fontSize = 12.sp)
         }
     }
 }

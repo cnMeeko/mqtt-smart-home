@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  IMAGE: ghcr.io/${{ github.repository }}
+  IMAGE: ghcr.io/cnmeeko/phone-car-control
 
 jobs:
   build:
@@ -42,11 +42,11 @@ jobs:
         run: |
           V="${{ steps.ver.outputs.version }}"
           mkdir -p public/app
-          if [ ! -f "public/app/SmartHome-$V.apk" ]; then
-            if curl -fsSL -m 180 -o /tmp/app.apk "http://bm35.cn:8899/app/SmartHome-$V.apk"; then
+          if [ ! -f "public/app/PhoneCarControl-$V.apk" ]; then
+            if curl -fsSL -m 180 -o /tmp/app.apk "http://bm35.cn:9988/app/PhoneCarControl-$V.apk"; then
               SIZE=$(wc -c < /tmp/app.apk)
               if [ "$(head -c 2 /tmp/app.apk)" = "PK" ] && [ "$SIZE" -gt 4000000 ]; then
-                mv /tmp/app.apk "public/app/SmartHome-$V.apk"
+                mv /tmp/app.apk "public/app/PhoneCarControl-$V.apk"
                 echo "已从线上服务器取回安装包（$SIZE 字节）"
               else
                 echo "::warning::下载到的不是有效 APK（$SIZE 字节），镜像不含安装包（App 仍可从 Releases 升级）"
@@ -72,9 +72,7 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=raw,value=latest,enable=${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-            type=raw,value=${{ steps.ver.outputs.version }}
-            type=sha,format=short,prefix=sha-
+            type=raw,value=latest
 
       - name: Build & push
         uses: docker/build-push-action@v6
@@ -87,7 +85,7 @@ jobs:
           build-args: |
             APP_VERSION=${{ steps.ver.outputs.version }}
             BUILD_REVISION=${{ github.sha }}
-            IMAGE_NAME=${{ env.IMAGE }}:${{ steps.ver.outputs.version }}
+            IMAGE_NAME=${{ env.IMAGE }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -98,6 +96,4 @@ jobs:
           name: v${{ steps.ver.outputs.version }}
           generate_release_notes: true
           body: |
-            Docker 镜像：`${{ env.IMAGE }}:${{ steps.ver.outputs.version }}` / `:latest`
-
-            OTA 说明：服务器上的 Watchtower 每 5 分钟检查一次 `:latest`，镜像更新后自动重启容器完成升级。
+            Docker 镜像：`${{ env.IMAGE }}:latest`（本项目只发布这一个应用镜像）。

@@ -5,6 +5,7 @@ const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
 let TOKEN = localStorage.getItem('home_token') || '';
 const S = {
+  user: null,
   config: {},
   brokers: [],
   devices: [],
@@ -68,7 +69,7 @@ async function api(path, options = {}) {
   const res = await fetch(path, Object.assign({}, options, { headers }));
   if (res.status === 401) {
     showLogin();
-    throw new Error('需要访问口令');
+    throw new Error('需要登录')
   }
   let data = null;
   try {
@@ -83,34 +84,49 @@ function showLogin() {
   $('#login').hidden = false;
   $('#app').hidden = true;
 }
+function showApp() {
+  $('#login').hidden = true;
+  $('#app').hidden = false;
+  const adminRow = $('#adminRow');
+  if (adminRow) adminRow.hidden = !(S.user && S.user.role === 'admin');
+}
+
 async function checkAuth() {
   try {
-    const r = await fetch('/api/auth' + (TOKEN ? '?token=' + encodeURIComponent(TOKEN) : ''));
+    const r = await fetch('/api/auth', { headers: TOKEN ? { 'x-token': TOKEN } : {} });
     const d = await r.json();
     if (d.authorized) {
-      $('#login').hidden = true;
-      $('#app').hidden = false;
+      TOKEN = d.token || TOKEN;
+      S.user = d.user;
+      localStorage.setItem('home_token', TOKEN);
+      showApp();
       await start();
       return;
     }
   } catch (_) {}
   showLogin();
 }
+
 $('#loginBtn').addEventListener('click', async () => {
-  const pwd = $('#loginPwd').value.trim();
-  if (!pwd) return;
+  const username = $('#loginUser').value.trim();
+  const pwd = $('#loginPwd').value;
+  if (!username || !pwd) return;
   try {
-    const r = await fetch('/api/auth?token=' + encodeURIComponent(pwd));
+    const r = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password: pwd }),
+    });
     const d = await r.json();
-    if (d.authorized) {
-      TOKEN = pwd;
-      localStorage.setItem('home_token', pwd);
+    if (r.ok && d.ok) {
+      TOKEN = d.token;
+      S.user = d.user;
+      localStorage.setItem('home_token', TOKEN);
       $('#loginErr').textContent = '';
-      $('#login').hidden = true;
-      $('#app').hidden = false;
+      showApp();
       await start();
     } else {
-      $('#loginErr').textContent = '口令不正确';
+      $('#loginErr').textContent = d.error || '账号或密码不正确';
     }
   } catch (e) {
     $('#loginErr').textContent = '连接服务器失败';
@@ -119,6 +135,14 @@ $('#loginBtn').addEventListener('click', async () => {
 $('#loginPwd').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') $('#loginBtn').click();
 });
+
+async function logout() {
+  try { await api('/api/auth/logout', { method: 'POST' }); } catch (_) {}
+  TOKEN = '';
+  S.user = null;
+  localStorage.removeItem('home_token');
+  showLogin();
+}
 
 /* ================= boot ================= */
 async function start() {
@@ -138,6 +162,8 @@ function onlineWindow(d) {
 async function refreshAll() {
   try {
     const d = await api('/api/bootstrap');
+    S.user = d.user || S.user;
+    showApp();
     S.brokers = d.brokers || [];
     S.config = S.brokers[0] || {};
     S.devices = d.devices;
@@ -145,6 +171,7 @@ async function refreshAll() {
     S.mqtt = d.mqtt;
     S.version = d.version;
     S.retainDays = d.retainDays;
+    showApp();
     renderAll();
   } catch (e) {
     console.error(e);
