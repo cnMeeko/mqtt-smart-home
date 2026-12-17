@@ -64,7 +64,8 @@ function sessionOf(req) {
 
 app.use((req, res, next) => {
   if (!req.path.startsWith('/api')) return next();
-  if (req.path === '/api/auth/login' || req.path === '/api/auth') return next();
+  const publicPaths = new Set(['/api/auth/login', '/api/auth', '/api/system', '/api/update/check']);
+  if (publicPaths.has(req.path)) return next();
   const sess = sessionOf(req);
   if (!sess) return res.status(401).json({ error: '未登录或登录已过期', needAuth: true });
   req.session = sess;
