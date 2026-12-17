@@ -168,6 +168,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        Ota.cleanupInstalled(this)
         setContent {
             AppTheme { AppRoot() }
         }
@@ -290,7 +291,7 @@ fun TabItem(label: String, active: Boolean, onClick: () -> Unit) {
 
 @Composable
 fun LoginScreen(state: AppState, onOk: () -> Unit) {
-    var base by remember { mutableStateOf(Api.base.ifEmpty { "http://bm35.cn:9988" }) }
+    var base by remember { mutableStateOf(Api.base.ifEmpty { "http://127.0.0.1:9988" }) }
     var username by remember { mutableStateOf(Prefs.username()) }
     var pwd by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }

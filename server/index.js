@@ -168,6 +168,115 @@ app.delete('/api/admin/users/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+app.put('/api/admin/users/:id', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const target = store.getUser(req.params.id);
+  if (!target) return bad(res, '用户不存在', 404);
+  if (target.role === 'admin') return bad(res, '管理员账号请在右上角修改密码', 400);
+  try {
+    const user = store.updateUserProfile(req.params.id, req.body || {});
+    res.json({ ok: true, user });
+  } catch (e) {
+    return bad(res, e.message, 400);
+  }
+});
+
+function ownerName(ownerId) {
+  const u = store.getUser(ownerId);
+  return u ? u.username : '未知用户';
+}
+
+function adminDevicePayload(dev) {
+  const d = decorateDevice(dev);
+  const broker = dev.kind === 'ev' ? null : store.brokerOfDevice(dev);
+  return Object.assign(d, {
+    ownerName: ownerName(dev.ownerId),
+    brokerAdmin: broker ? {
+      id: broker.id,
+      ownerId: broker.ownerId,
+      protocol: broker.protocol,
+      name: broker.name,
+      host: broker.host,
+      port: broker.port,
+      path: broker.path,
+      clientId: broker.clientId,
+      username: broker.username,
+      password: broker.password,
+      subscribeTopic: broker.subscribeTopic,
+      publishTopic: broker.publishTopic,
+      qos: broker.qos,
+      retain: broker.retain,
+      autoDiscover: broker.autoDiscover,
+    } : null,
+  });
+}
+
+app.get('/api/admin/devices', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const devices = store.devices.slice().sort((a, b) => a.order - b.order).map(adminDevicePayload);
+  res.json({ ok: true, devices, users: store.listUsers() });
+});
+
+app.post('/api/admin/devices', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const body = req.body || {};
+  const ownerId = String(body.ownerId || '');
+  if (!store.getUser(ownerId)) return bad(res, '请选择归属用户', 400);
+  const deviceInput = body.device || {};
+  const brokerInput = body.broker || {};
+  const kind = deviceInput.kind === 'ev' ? 'ev' : 'mqtt';
+  if (!String(deviceInput.name || '').trim()) return bad(res, '设备名称不能为空');
+  let broker = null;
+  if (kind === 'mqtt') {
+    if (!String(deviceInput.stateTopic || '').trim()) return bad(res, '状态主题不能为空');
+    broker = store.addBroker(Object.assign({}, brokerInput, { ownerId }));
+    mqttService.reconfigureBroker(broker.id);
+  }
+  const dev = store.addDevice(Object.assign({}, deviceInput, {
+    kind,
+    ownerId,
+    brokerId: broker ? broker.id : undefined,
+  }));
+  if (kind === 'ev') {
+    evService.syncLinks();
+    const link = evService.linkOf(dev.id);
+    if (link) link.start();
+  }
+  bus.emit('event', { type: 'devices' });
+  res.json({ ok: true, device: adminDevicePayload(dev) });
+});
+
+app.put('/api/admin/devices/:id', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const prev = store.getDevice(req.params.id);
+  if (!prev) return bad(res, '设备不存在', 404);
+  const body = req.body || {};
+  const ownerId = String(body.ownerId || '');
+  if (!store.getUser(ownerId)) return bad(res, '请选择归属用户', 400);
+  const deviceInput = body.device || {};
+  const brokerInput = body.broker || {};
+  const kind = deviceInput.kind === 'ev' ? 'ev' : 'mqtt';
+  let brokerId = prev.brokerId;
+  if (kind === 'mqtt') {
+    if (brokerId && store.getBroker(brokerId)) {
+      store.updateBroker(brokerId, Object.assign({}, brokerInput, { ownerId }));
+    } else {
+      const broker = store.addBroker(Object.assign({}, brokerInput, { ownerId }));
+      brokerId = broker.id;
+    }
+    mqttService.reconfigureBroker(brokerId);
+  }
+  const dev = store.updateDevice(req.params.id, Object.assign({}, deviceInput, { kind, ownerId, brokerId }));
+  if (!dev) return bad(res, '设备不存在', 404);
+  evService.syncLinks();
+  if (kind === 'ev') {
+    const link = evService.linkOf(dev.id);
+    if (link && link.status === 'idle') link.start();
+  }
+  bus.emit('event', { type: 'devices' });
+  res.json({ ok: true, device: adminDevicePayload(dev) });
+});
+
 // ---------------- SSE ----------------
 const sseClients = new Set();
 bus.on('event', (e) => {

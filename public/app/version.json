@@ -1,6 +1,6 @@
 {
-  "version": "1.5.4",
-  "url": "https://github.com/cnMeeko/mqtt-smart-home/releases/download/v1.5.4/PhoneCarControl-1.5.4.apk",
-  "notes": "后台仅保留用户管理；管理员账号不登录 App；App 退出登录增加二次确认；地图定位标记改为定位图标。",
+  "version": "1.5.5",
+  "url": "https://github.com/cnMeeko/mqtt-smart-home/releases/download/v1.5.5/PhoneCarControl-1.5.5.apk",
+  "notes": "后台双栏管理用户和设备；OTA 多代理测速；安装包缓存后可直接安装；清理服务器敏感信息。",
   "size": 0
 }

@@ -11,51 +11,29 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/* ================= 应用内 OTA：优先自家服务器，其次 GitHub Releases ================= */
+/* ================= 应用内 OTA：GitHub Releases + 多代理测速 ================= */
 
 object Ota {
     private const val REPO = "cnMeeko/mqtt-smart-home"
+
+    // 多个可选下载代理；测速后选择响应最快的一个，直连也参与测速。
+    private val PROXY_PREFIXES = listOf(
+        "https://ghfast.top/",
+        "https://gh-proxy.com/",
+        "https://ghproxy.net/",
+        "https://ghproxy.cc/"
+    )
 
     data class Info(val version: String, val tag: String, val url: String, val notes: String, val size: Long)
 
     fun currentVersion(): String = BuildConfig.VERSION_NAME
 
-    // 更新包由主服务应用自己托管（同一镜像同一端口，路径 /app/version.json）；连不上再退回 GitHub Releases
-    fun otaBase(): String {
-        val b = Api.base.trim().trimEnd('/')
-        if (b.isEmpty()) return "http://bm35.cn:9988/app"
-        return if (b.endsWith("/app")) b else "$b/app"
-    }
-
-    suspend fun check(): Info? {
-        val fromSelf = try {
-            checkSelf()
-        } catch (_: Exception) {
-            null
-        }
-        if (fromSelf != null) return fromSelf
-        return checkGithub()
-    }
-
-    private suspend fun checkSelf(): Info? = withContext(Dispatchers.IO) {
-        val url = otaBase() + "/version.json"
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.setRequestProperty("User-Agent", "PhoneCarControl-Android")
-        conn.connectTimeout = 8000
-        conn.readTimeout = 8000
-        val code = conn.responseCode
-        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
-            ?.bufferedReader()?.use { it.readText() } ?: ""
-        if (code !in 200..299) throw Exception("服务器没有发布安卓版（$code）")
-        val o = JSONObject(text)
-        val ver = o.optString("version", "").removePrefix("v")
-        val apk = o.optString("url", "")
-        if (ver.isEmpty() || apk.isEmpty()) throw Exception("版本信息不完整")
-        Info(ver, "v$ver", apk, o.optString("notes", ""), o.optLong("size", 0L))
-    }
+    suspend fun check(): Info? = checkGithub()
 
     private suspend fun checkGithub(): Info? = withContext(Dispatchers.IO) {
         val conn = URL("https://api.github.com/repos/$REPO/releases/latest").openConnection() as HttpURLConnection
@@ -86,8 +64,15 @@ object Ota {
     }
 
     suspend fun download(ctx: Context, info: Info, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
+        cachedApk(ctx, info.version)?.let { return@withContext it }
         if (info.url.isEmpty()) throw Exception("这个版本没有上传 APK")
-        val conn = URL(info.url).openConnection() as HttpURLConnection
+
+        val downloadUrl = if (likelyDomestic()) chooseFastestUrl(info.url) else info.url
+        val dir = File(ctx.filesDir, "updates").apply { mkdirs() }
+        val tmp = File(dir, "PhoneCarControl-${info.version}.tmp")
+        val out = File(dir, "PhoneCarControl-${info.version}.apk")
+
+        val conn = URL(downloadUrl).openConnection() as HttpURLConnection
         conn.setRequestProperty("User-Agent", "PhoneCarControl-Android")
         conn.instanceFollowRedirects = true
         conn.connectTimeout = 20000
@@ -95,10 +80,8 @@ object Ota {
         conn.connect()
         if (conn.responseCode !in 200..299) throw Exception("下载失败（${conn.responseCode}）")
         val total = conn.contentLengthLong.let { if (it > 0) it else info.size }
-        val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-        val out = File(dir, "smart-home-${info.version}.apk")
         conn.inputStream.use { input ->
-            FileOutputStream(out).use { fos ->
+            FileOutputStream(tmp).use { fos ->
                 val buf = ByteArray(8192)
                 var got = 0L
                 var last = 0
@@ -115,7 +98,31 @@ object Ota {
                 }
             }
         }
+        if (out.exists()) out.delete()
+        if (!tmp.renameTo(out)) {
+            tmp.delete()
+            throw Exception("安装包保存失败")
+        }
+        Prefs.setPendingVersion(info.version)
         out
+    }
+
+    fun cachedApk(ctx: Context, version: String): File? {
+        if (version.isEmpty()) return null
+        val dir = File(ctx.filesDir, "updates")
+        if (!dir.exists()) return null
+        val f = File(dir, "PhoneCarControl-$version.apk")
+        return if (f.exists() && f.length() > 1_000_000) f else null
+    }
+
+    fun cleanupInstalled(ctx: Context) {
+        val pending = Prefs.pendingVersion()
+        if (pending.isNotEmpty() && cmpVersion(BuildConfig.VERSION_NAME, pending) >= 0) {
+            File(ctx.filesDir, "updates").listFiles()?.forEach { f ->
+                if (f.isFile && f.name.endsWith(".apk")) f.delete()
+            }
+            Prefs.clearPendingVersion()
+        }
     }
 
     fun install(ctx: Context, file: File) {
@@ -132,6 +139,51 @@ object Ota {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         ctx.startActivity(intent)
+    }
+
+    private suspend fun chooseFastestUrl(original: String): String = withContext(Dispatchers.IO) {
+        val candidates = PROXY_PREFIXES.map { it + original } + original
+        var best = original
+        var bestMs = Long.MAX_VALUE
+        for (url in candidates) {
+            val ms = measure(url)
+            if (ms != null && ms < bestMs) {
+                best = url
+                bestMs = ms
+            }
+        }
+        best
+    }
+
+    private fun measure(url: String): Long? {
+        var conn: HttpURLConnection? = null
+        return try {
+            val start = System.currentTimeMillis()
+            conn = URL(url).openConnection() as HttpURLConnection
+            conn.requestMethod = "HEAD"
+            conn.connectTimeout = 2500
+            conn.readTimeout = 3000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", "PhoneCarControl-Android")
+            val code = conn.responseCode
+            if (code in 200..399) System.currentTimeMillis() - start else null
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private suspend fun likelyDomestic(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val conn = URL("https://ipapi.co/json/").openConnection() as HttpURLConnection
+            conn.connectTimeout = 3000
+            conn.readTimeout = 3000
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            JSONObject(text).optString("country_code", "") == "CN"
+        } catch (_: Exception) {
+            Locale.getDefault().country == "CN" || TimeZone.getDefault().id.contains("Shanghai")
+        }
     }
 }
 

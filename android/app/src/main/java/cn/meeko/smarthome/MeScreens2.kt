@@ -253,13 +253,13 @@ fun AboutScreen(state: AppState, onBack: () -> Unit) {
     var apk by remember { mutableStateOf<File?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        PageHeader("关于", "v" + Ota.currentVersion(), onBack = onBack)
+        PageHeader("关于", "v" + Ota.currentVersion() + " · Build " + BuildConfig.VERSION_CODE, onBack = onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
             Card(colors = CardDefaults.cardColors(containerColor = C.card), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("🏠", fontSize = 34.sp)
+                    Text("🚗", fontSize = 34.sp)
                     Text("手机控车", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = C.text)
-                    Text("版本 v" + Ota.currentVersion(), color = C.muted, fontSize = 12.5.sp)
+                    Text("版本 v" + Ota.currentVersion() + " (Build " + BuildConfig.VERSION_CODE + ")", color = C.muted, fontSize = 12.5.sp)
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -268,7 +268,7 @@ fun AboutScreen(state: AppState, onBack: () -> Unit) {
                     Kv("当前版本", "v" + Ota.currentVersion())
                     Kv("服务器", Api.base)
                     Kv("已登录口令", if (Api.token.isEmpty()) "-" else "已设置")
-                    Kv("更新来源", "GitHub Releases（cnMeeko/mqtt-smart-home）")
+                    Kv("更新来源", "GitHub Releases")
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -289,6 +289,12 @@ fun AboutScreen(state: AppState, onBack: () -> Unit) {
                             Spacer(Modifier.height(6.dp))
                             Text("正在下载 $progress%", color = C.muted, fontSize = 12.sp)
                         }
+                    } else if (apk != null) {
+                        Button(
+                            onClick = { Ota.install(ctx, apk!!) },
+                            modifier = Modifier.fillMaxWidth().height(46.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("安装更新", fontSize = 15.sp) }
                     } else {
                         Button(
                             onClick = {
@@ -322,6 +328,7 @@ fun AboutScreen(state: AppState, onBack: () -> Unit) {
                     scope.launch {
                         try {
                             info = Ota.check()
+                            apk = info?.let { Ota.cachedApk(ctx, it.version) }
                             checking = false
                         } catch (e: Exception) {
                             checking = false

@@ -287,6 +287,16 @@ object Prefs {
 
     fun username(): String = sp.getString("username", "") ?: ""
 
+    fun pendingVersion(): String = sp.getString("pending_version", "") ?: ""
+
+    fun setPendingVersion(v: String) {
+        sp.edit().putString("pending_version", v).apply()
+    }
+
+    fun clearPendingVersion() {
+        sp.edit().remove("pending_version").apply()
+    }
+
     fun clear() {
         Api.token = ""
         sp.edit().remove("token").apply()

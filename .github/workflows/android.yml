@@ -100,9 +100,7 @@ jobs:
           tag_name: v${{ steps.ver.outputs.version }}
           name: 手机控车 v${{ steps.ver.outputs.version }}
           body: |
-            原生 Android 客户端（Kotlin + Jetpack Compose，非 WebView），与手机网页版功能对齐，支持应用内 OTA 升级。
-
-            安装包同时托管在自有服务器：`http://bm35.cn:9988/app/PhoneCarControl-${{ steps.ver.outputs.version }}.apk`
+            原生 Android 客户端（Kotlin + Jetpack Compose，非 WebView），与手机网页版功能对齐，支持应用内 OTA 升级。安装包通过 GitHub Releases 分发。
           files: out/PhoneCarControl-${{ steps.ver.outputs.version }}.apk
           fail_on_unmatched_files: true
           overwrite_files: true

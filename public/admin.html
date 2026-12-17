@@ -5,105 +5,148 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>手机控车 · 后台管理</title>
 <style>
-  :root {
-    --bg: #f4f5f7;
-    --card: #ffffff;
-    --text: #15171c;
-    --muted: #8b91a1;
-    --line: #ebedf2;
-    --blue: #2f6bff;
-    --red: #e0453c;
-    --radius: 16px;
-    --shadow: 0 2px 10px rgba(24, 32, 56, 0.06);
-  }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  [hidden] { display: none !important; }
-  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
-  button, input, select { font: inherit; }
-  button { cursor: pointer; }
-  .page { min-height: 100vh; min-height: 100dvh; padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
-  .login-wrap { display: flex; align-items: center; justify-content: center; }
-  .login-card, .card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); }
-  .login-card { width: 100%; max-width: 420px; padding: 28px 22px; }
-  h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: -0.3px; }
-  .sub { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 0 0 20px; }
-  .field { margin-bottom: 14px; }
-  .field label { display: block; margin-bottom: 7px; color: #4a5160; font-size: 13px; font-weight: 600; }
-  .field input, .field select { width: 100%; height: 44px; border: 1px solid var(--line); border-radius: 12px; padding: 0 13px; background: #fff; color: var(--text); outline: none; }
-  .field input:focus, .field select:focus { border-color: var(--blue); }
-  .btn { height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: #eceef3; color: #3c4252; font-weight: 600; }
-  .btn.primary { width: 100%; background: var(--blue); color: #fff; box-shadow: 0 6px 16px rgba(47,107,255,.25); }
-  .btn.ghost { background: #fff; border: 1px solid var(--line); color: var(--blue); }
-  .btn.danger { color: var(--red); background: rgba(224,69,60,.08); }
-  .err { min-height: 18px; margin: 12px 0 0; color: var(--red); font-size: 13px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
-  header h1 { font-size: 22px; }
-  header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
-  .admin-grid { display: grid; grid-template-columns: 1fr; gap: 14px; max-width: 1040px; margin: 0 auto; }
-  .card { padding: 18px; }
-  .card-title { margin: 0 0 14px; font-size: 16px; font-weight: 700; }
-  .user-card { grid-column: 1 / -1; }
-  .user-row { display: flex; align-items: center; gap: 12px; padding: 15px 2px; border-bottom: 1px solid var(--line); }
-  .user-row:last-child { border-bottom: 0; }
-  .user-ico { width: 36px; height: 36px; border-radius: 11px; background: #f2f4f8; display: flex; align-items: center; justify-content: center; font-size: 18px; flex: none; }
-  .user-text { flex: 1; min-width: 0; }
-  .user-text strong { display: block; font-size: 15px; }
-  .user-text em { color: var(--muted); font-style: normal; font-size: 12.5px; }
-  .note { color: var(--muted); font-size: 12.5px; line-height: 1.6; margin: 10px 0 0; }
-  .toast { position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); background: rgba(32,36,43,.92); color: #fff; border-radius: 12px; padding: 10px 16px; font-size: 13px; z-index: 30; max-width: calc(100vw - 32px); }
-  @media (min-width: 760px) {
-    .admin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .card { padding: 22px; }
-  }
+  :root{--bg:#f4f5f7;--card:#fff;--text:#15171c;--muted:#8b91a1;--line:#ebedf2;--blue:#2f6bff;--red:#e0453c;--radius:16px;--shadow:0 2px 10px rgba(24,32,56,.06)}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
+  html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  button,input,select{font:inherit}button{cursor:pointer}
+  .page{min-height:100dvh;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+  .topbar h1{margin:0;font-size:22px}.topbar p{margin:4px 0 0;color:var(--muted);font-size:12.5px}
+  .top-actions{display:flex;gap:10px;flex:none}
+  .admin-main{display:grid;grid-template-columns:1fr;gap:16px}
+  .panel{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:15px 16px;border-bottom:1px solid var(--line)}
+  .panel-title{font-weight:700;font-size:16px}.panel-sub{color:var(--muted);font-size:12px;margin-top:3px}
+  .list{padding:6px 10px;max-height:58dvh;overflow:auto}
+  .row{display:flex;align-items:center;gap:10px;padding:13px 6px;border-bottom:1px solid var(--line)}
+  .row:last-child{border-bottom:0}.row-main{flex:1;min-width:0}.row-main strong{display:block;font-size:15px}.row-main em{color:var(--muted);font-style:normal;font-size:12.5px;display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .btn{height:38px;padding:0 14px;border:0;border-radius:11px;background:#eceef3;color:#3c4252;font-weight:600;white-space:nowrap}
+  .btn.primary{background:var(--blue);color:#fff}.btn.ghost{background:#fff;border:1px solid var(--line);color:var(--blue)}.btn.danger{color:var(--red);background:rgba(224,69,60,.08)}
+  .field{margin-bottom:12px}.field label{display:block;margin-bottom:7px;color:#4a5160;font-size:13px;font-weight:600}.field input,.field select{width:100%;height:42px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:#fff;color:var(--text);outline:none}.field input:focus,.field select:focus{border-color:var(--blue)}
+  .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .modal{position:fixed;inset:0;background:rgba(15,20,30,.36);display:flex;align-items:center;justify-content:center;padding:16px;z-index:40}
+  .dialog{background:#fff;border-radius:18px;width:min(560px,100%);max-height:92dvh;overflow:auto;padding:18px}
+  .dialog h2{margin:0 0 14px;font-size:18px}.dialog-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+  .check{display:flex;align-items:center;gap:8px;color:#4a5160;font-size:13px}
+  .empty{color:var(--muted);font-size:13px;padding:22px 6px;text-align:center}
+  .toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);background:rgba(32,36,43,.92);color:#fff;border-radius:12px;padding:10px 16px;font-size:13px;z-index:60;max-width:calc(100vw - 32px)}
+  @media(min-width:900px){.admin-main{grid-template-columns:1fr 1fr}.list{max-height:66dvh}}
 </style>
 </head>
 <body>
-<div id="login" class="page login-wrap">
-  <div class="login-card">
-    <h1>手机控车 · 后台管理</h1>
-    <p class="sub">这里只做用户管理。管理员账号仅用于本页面，不用于手机 App 或普通面板登录。</p>
-    <div class="field"><label>管理员账号</label><input id="loginUser" autocomplete="username" /></div>
-    <div class="field"><label>管理员密码</label><input id="loginPwd" type="password" autocomplete="current-password" /></div>
-    <button class="btn primary" id="loginBtn" type="button">登录后台</button>
-    <p id="loginErr" class="err"></p>
+<div id="login" class="page">
+  <div style="display:flex;align-items:center;justify-content:center;min-height:60dvh">
+    <div class="panel" style="padding:26px;width:min(420px,100%)">
+      <h1 style="margin:0 0 8px;font-size:24px">手机控车 · 后台管理</h1>
+      <p style="color:var(--muted);font-size:13px;line-height:1.6;margin:0 0 18px">管理员账号仅用于本页面，不用于手机 App 或普通网页面板。</p>
+      <div class="field"><label>管理员账号</label><input id="loginUser" autocomplete="username" /></div>
+      <div class="field"><label>管理员密码</label><input id="loginPwd" type="password" autocomplete="current-password" /></div>
+      <button class="btn primary" id="loginBtn" style="width:100%;height:44px" type="button">登录后台</button>
+      <p id="loginErr" style="min-height:18px;margin:12px 0 0;color:var(--red);font-size:13px"></p>
+    </div>
   </div>
 </div>
 
 <div id="app" class="page" hidden>
-  <header>
+  <div class="topbar">
     <div>
-      <h1>用户管理</h1>
-      <p>添加账号、重置密码、修改管理员账号密码；设备和自动化由各用户在自己的手机 App / 面板中维护。</p>
+      <h1>用户与设备管理</h1>
+      <p>PC 左右分栏，手机上下分栏；设备归属到具体用户，互不混淆。</p>
     </div>
-    <button class="btn ghost" id="btnLogout" type="button">退出登录</button>
-  </header>
+    <div class="top-actions">
+      <button class="btn ghost" id="btnChangePwd" type="button">修改密码</button>
+      <button class="btn danger" id="btnLogout" type="button">退出登录</button>
+    </div>
+  </div>
 
-  <div class="admin-grid">
-    <section class="card">
-      <h2 class="card-title">添加普通用户</h2>
-      <div class="field"><label>账号</label><input id="newUserName" placeholder="字母、数字、下划线，至少 3 位" autocomplete="username" /></div>
-      <div class="field"><label>初始密码</label><input id="newUserPass" type="password" placeholder="至少 4 位" autocomplete="new-password" /></div>
-      <button class="btn primary" id="btnAddUser" type="button">添加用户</button>
+  <div class="admin-main">
+    <section class="panel">
+      <div class="panel-head">
+        <div><div class="panel-title">用户列表</div><div class="panel-sub" id="userCount">0 个用户</div></div>
+        <button class="btn primary" id="btnAddUser" type="button">添加用户</button>
+      </div>
+      <div class="list" id="userList"></div>
     </section>
 
-    <section class="card">
-      <h2 class="card-title">修改管理员账号密码</h2>
-      <div class="field"><label>管理员账号（可留空保持不变）</label><input id="adminUser" autocomplete="username" /></div>
-      <div class="field"><label>旧密码</label><input id="adminOld" type="password" autocomplete="current-password" /></div>
-      <div class="field"><label>新密码（可留空保持不变）</label><input id="adminNew" type="password" autocomplete="new-password" /></div>
-      <div class="field"><label>确认新密码</label><input id="adminConfirm" type="password" autocomplete="new-password" /></div>
-      <button class="btn primary" id="btnAdminAccount" type="button">保存管理员账号密码</button>
-    </section>
-
-    <section class="card user-card">
-      <h2 class="card-title">已添加账号</h2>
-      <div id="userList"></div>
-      <p class="note">普通用户登录手机 App 或网页面板后，只能看到和操作自己的设备；管理员不参与普通设备数据隔离。</p>
+    <section class="panel">
+      <div class="panel-head">
+        <div><div class="panel-title">设备列表</div><div class="panel-sub" id="deviceCount">0 台设备</div></div>
+        <button class="btn primary" id="btnAddDevice" type="button">添加设备</button>
+      </div>
+      <div class="list" id="deviceList"></div>
     </section>
   </div>
 </div>
 
+<div id="userModal" class="modal" hidden>
+  <div class="dialog">
+    <h2 id="userModalTitle">添加用户</h2>
+    <div class="field"><label>账号</label><input id="userName" autocomplete="username" /></div>
+    <div class="field"><label id="userPwdLabel">初始密码</label><input id="userPassword" type="password" autocomplete="new-password" /></div>
+    <div class="dialog-actions"><button class="btn" id="userCancel" type="button">取消</button><button class="btn primary" id="userSave" type="button">保存</button></div>
+  </div>
+</div>
+
+<div id="deviceModal" class="modal" hidden>
+  <div class="dialog">
+    <h2 id="deviceModalTitle">添加设备</h2>
+    <div class="grid-2">
+      <div class="field"><label>归属用户</label><select id="deviceOwner"></select></div>
+      <div class="field"><label>设备类型</label><select id="deviceKind"><option value="mqtt">MQTT 设备</option><option value="ev">电动车</option></select></div>
+    </div>
+    <div class="field"><label>设备名称</label><input id="deviceName" placeholder="例如：客厅灯、电动车" /></div>
+
+    <div id="mqttFields">
+      <div class="grid-2">
+        <div class="field"><label>服务器地址</label><input id="mqttHost" placeholder="broker.emqx.io" /></div>
+        <div class="field"><label>端口</label><input id="mqttPort" type="number" placeholder="1883" /></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>路径</label><input id="mqttPath" placeholder="/mqtt" /></div>
+        <div class="field"><label>客户端 ID</label><input id="mqttClient" /></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>服务器用户名</label><input id="mqttUser" autocomplete="off" /></div>
+        <div class="field"><label>服务器密码</label><input id="mqttPass" type="password" autocomplete="new-password" /></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>订阅主题</label><input id="mqttSubscribe" /></div>
+        <div class="field"><label>发布主题</label><input id="mqttPublish" /></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>状态主题</label><input id="stateTopic" /></div>
+        <div class="field"><label>指令主题</label><input id="cmdTopic" /></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>打开载荷</label><input id="onPayload" value="on" /></div>
+        <div class="field"><label>关闭载荷</label><input id="offPayload" value="off" /></div>
+      </div>
+    </div>
+
+    <div id="evFields" hidden>
+      <div class="grid-2">
+        <div class="field"><label>电动车账号</label><input id="evAccount" /></div>
+        <div class="field"><label>电动车密码</label><input id="evPassword" type="password" autocomplete="new-password" /></div>
+      </div>
+      <div class="field"><label>车架号 / 机器号</label><input id="evMachineNo" /></div>
+    </div>
+
+    <div class="dialog-actions"><button class="btn" id="deviceCancel" type="button">取消</button><button class="btn primary" id="deviceSave" type="button">保存</button></div>
+  </div>
+</div>
+
+<div id="pwdModal" class="modal" hidden>
+  <div class="dialog">
+    <h2>修改管理员账号密码</h2>
+    <div class="field"><label>管理员账号（可留空保持不变）</label><input id="adminUserName" autocomplete="username" /></div>
+    <div class="field"><label>旧密码</label><input id="adminOld" type="password" autocomplete="current-password" /></div>
+    <div class="field"><label>新密码（可留空保持不变）</label><input id="adminNew" type="password" autocomplete="new-password" /></div>
+    <div class="field"><label>确认新密码</label><input id="adminConfirm" type="password" autocomplete="new-password" /></div>
+    <div class="dialog-actions"><button class="btn" id="pwdCancel" type="button">取消</button><button class="btn primary" id="pwdSave" type="button">保存</button></div>
+  </div>
+</div>
+
 <div id="toast" class="toast" hidden></div>
-<script src="/app-admin.js?v=1.5.4"></script>
+<script src="/app-admin.js?v=1.5.5"></script>
 </body>
 </html>

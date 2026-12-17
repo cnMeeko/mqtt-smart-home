@@ -262,6 +262,24 @@ class Store {
     return publicUser(user);
   }
 
+  updateUserProfile(id, input) {
+    const user = this.getUser(id);
+    if (!user) throw new Error('用户不存在');
+    const username = String(input.username || user.username).trim().toLowerCase().replace(/^@/, '');
+    if (!username) throw new Error('账号不能为空');
+    if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) throw new Error('账号只能包含字母、数字、下划线、点或短横线');
+    const other = this.getUserByName(username);
+    if (other && other.id !== user.id) throw new Error('账号已被使用');
+    user.username = username;
+    const newPassword = String(input.newPassword || '');
+    if (newPassword) {
+      if (newPassword.length < 4) throw new Error('密码至少 4 位');
+      Object.assign(user, hashPassword(newPassword));
+    }
+    this.save();
+    return publicUser(user);
+  }
+
   deleteUser(id) {
     const user = this.getUser(id);
     if (!user) return { ok: false, error: '用户不存在' };
@@ -437,7 +455,7 @@ class Store {
     for (const k of ['evAccount', 'evPassword', 'evMachineNo']) {
       if (patch[k] !== undefined) dev[k] = String(patch[k]);
     }
-    const keys = ['name', 'stateTopic', 'cmdTopic', 'onPayload', 'offPayload', 'stateField', 'onValue', 'offValue', 'brokerId'];
+    const keys = ['name', 'stateTopic', 'cmdTopic', 'onPayload', 'offPayload', 'stateField', 'onValue', 'offValue', 'brokerId', 'ownerId'];
     for (const k of keys) {
       if (patch[k] !== undefined) dev[k] = String(patch[k]);
     }
