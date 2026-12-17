@@ -1,6 +1,6 @@
 {
   "name": "phone-car-control",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "private": true,
   "description": "手机控车：多人账号隔离的车辆与 MQTT 控制台",
   "main": "server/index.js",

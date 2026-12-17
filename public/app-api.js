@@ -8,7 +8,7 @@ const API_SECTIONS = [
     title: '鉴权',
     note: '除登录接口外，所有 /api/* 请求都要在请求头带上登录返回的 token；App 里把 token 存本地，每次请求带上即可。',
     rows: [
-      ['POST', '/api/auth/login', '账号密码登录：{username, password}，返回 {token, user}'],
+      ['POST', '/api/auth/login', '普通端登录：{username,password,scope:"app"}；后台登录 scope:"admin"，管理员账号不能登录普通端'],
       ['GET', '/api/auth', '校验当前 token，返回 {authorized, user}'],
       ['POST', '/api/auth/account', '修改账号或密码：{oldPassword, newPassword?, username?}，返回 {user}'],
       ['POST', '/api/auth/logout', '退出当前登录'],

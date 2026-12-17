@@ -69,6 +69,8 @@ fun MeScreen(
     onAbout: () -> Unit,
     onLogout: () -> Unit
 ) {
+    var confirmLogout by remember { mutableStateOf(false) }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         Spacer(Modifier.height(8.dp))
         Text("我的", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = C.text)
@@ -84,10 +86,27 @@ fun MeScreen(
             MeRow("🔌", "API 文档", "开发手机 App 用的接口说明", onApiDoc)
             MeRow("📝", "日志", "设备连接 · 开关 · 自动化执行", onLogs)
             MeRow("ℹ️", "关于", "v" + state.version.ifEmpty { Ota.currentVersion() }, onAbout)
-            MeRow("🚪", "退出登录", "退出当前账号并返回登录页", onLogout)
+            MeRow("🚪", "退出登录", "退出当前账号并返回登录页") { confirmLogout = true }
         }
         Spacer(Modifier.height(12.dp))
         Text("执行记录保留 ${state.retainDays} 天 · 数据存于服务器本地", color = C.muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())
+    }
+
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text("退出登录") },
+            text = { Text("确定要退出当前账号吗？退出后需要重新输入账号和密码。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLogout = false
+                    onLogout()
+                }) { Text("退出", color = C.red) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLogout = false }) { Text("取消") }
+            }
+        )
     }
 }
 

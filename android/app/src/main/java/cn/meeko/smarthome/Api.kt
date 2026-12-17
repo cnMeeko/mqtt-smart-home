@@ -223,7 +223,7 @@ object Api {
     }
 
     fun login(username: String, password: String): JSONObject {
-        val body = JSONObject().put("username", username.trim()).put("password", password).toString()
+        val body = JSONObject().put("username", username.trim()).put("password", password).put("scope", "app").toString()
         return request("POST", "/api/auth/login", body)
     }
 

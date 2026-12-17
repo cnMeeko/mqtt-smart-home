@@ -110,7 +110,7 @@ fun LogsScreen(state: AppState, onBack: () -> Unit) {
 
 private val API_ROWS = listOf(
     "鉴权" to listOf(
-        "POST /api/auth/login —— 账号密码登录 {username, password}，返回 {token, user}",
+        "POST /api/auth/login —— 普通端 {username,password,scope:\"app\"}；后台 scope:\"admin\"",
         "GET  /api/auth —— 校验当前 token",
         "POST /api/auth/account —— 修改账号或密码 {oldPassword, newPassword?, username?}",
         "POST /api/auth/logout —— 退出登录"
@@ -258,7 +258,7 @@ fun AboutScreen(state: AppState, onBack: () -> Unit) {
             Card(colors = CardDefaults.cardColors(containerColor = C.card), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("🏠", fontSize = 34.sp)
-                    Text("MQTT 智能家居", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = C.text)
+                    Text("手机控车", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = C.text)
                     Text("版本 v" + Ota.currentVersion(), color = C.muted, fontSize = 12.5.sp)
                 }
             }

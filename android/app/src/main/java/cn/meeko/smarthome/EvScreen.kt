@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -221,8 +222,8 @@ fun TileMap(lat: Double?, lon: Double?, modifier: Modifier = Modifier) {
     val ty = (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * n
 
     var size by remember { mutableStateOf(Size.Zero) }
-    var offX by remember { mutableStateOf(0f) }
-    var offY by remember { mutableStateOf(0f) }
+    var offX by remember(lat, lon) { mutableStateOf(0f) }
+    var offY by remember(lat, lon) { mutableStateOf(0f) }
     val scope = rememberCoroutineScope()
     var tick by remember { mutableStateOf(0) }
     val images = remember { mutableStateMapOf<String, ImageBitmap>() }
@@ -293,8 +294,17 @@ fun TileMap(lat: Double?, lon: Double?, modifier: Modifier = Modifier) {
                 dstSize = IntSize(256, 256)
             )
         }
-        drawCircle(color = Color(0xFF2B6CF6), radius = 9f, center = Offset(size.width / 2f, size.height / 2f))
-        drawCircle(color = Color.White, radius = 12f, center = Offset(size.width / 2f, size.height / 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 5f))
+        val markerX = size.width / 2f + offX
+        val markerY = size.height / 2f + offY
+        val pinPath = Path().apply {
+            moveTo(markerX - 10f, markerY + 2f)
+            lineTo(markerX, markerY + 23f)
+            lineTo(markerX + 10f, markerY + 2f)
+            close()
+        }
+        drawPath(pinPath, Color(0xFF2B6CF6))
+        drawCircle(color = Color.White, radius = 13f, center = Offset(markerX, markerY - 5f))
+        drawCircle(color = Color(0xFF2B6CF6), radius = 7f, center = Offset(markerX, markerY - 5f))
     }
 }
 

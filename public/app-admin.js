@@ -1,9 +1,10 @@
 'use strict';
 
-let TOKEN = localStorage.getItem('home_token') || '';
+const TOKEN_KEY = 'phone_admin_token';
+let TOKEN = localStorage.getItem(TOKEN_KEY) || '';
 let USERS = [];
-let DEVICES = [];
 let ME = null;
+
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
 
@@ -27,31 +28,55 @@ async function api(path, options = {}) {
   const res = await fetch(path, Object.assign({}, options, { headers }));
   let data = null;
   try { data = await res.json(); } catch (_) {}
-  if (res.status === 401) { location.href = '/'; throw new Error('未登录'); }
+  if (res.status === 401) {
+    clearAdminToken();
+    showLogin();
+    throw new Error('未登录或登录已过期');
+  }
   if (!res.ok) throw new Error((data && data.error) || '请求失败 ' + res.status);
   return data;
 }
 
+function clearAdminToken() {
+  TOKEN = '';
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+function showLogin() {
+  $('#login').hidden = false;
+  $('#app').hidden = true;
+}
+
+function showApp() {
+  $('#login').hidden = true;
+  $('#app').hidden = false;
+}
+
 async function load() {
-  const [u, d, me] = await Promise.all([api('/api/admin/users'), api('/api/admin/devices'), api('/api/auth')]);
-  USERS = u.users || [];
-  DEVICES = d.devices || [];
+  const [me, users] = await Promise.all([api('/api/auth'), api('/api/admin/users')]);
   ME = me.user || null;
-  if (ME) $('#adminUser').value = ME.username;
+  if (!ME || ME.role !== 'admin') throw new Error('当前账号不是管理员');
+  USERS = users.users || [];
+  $('#adminUser').value = ME.username;
   renderUsers();
-  renderDevices();
-  renderOwnerSelect();
 }
 
 function renderUsers() {
   const box = $('#userList');
-  if (!USERS.length) { box.innerHTML = '<div class="empty-text">还没有用户</div>'; return; }
+  if (!USERS.length) {
+    box.innerHTML = '<div class="note">还没有普通用户。添加后，用户即可使用自己的账号登录手机 App 或网页面板。</div>';
+    return;
+  }
   box.innerHTML = USERS.map((u) => `
-    <div class="me-row">
-      <span class="me-ico">${u.role === 'admin' ? '👑' : '👤'}</span>
-      <span class="me-text"><strong>${esc(u.username)}</strong><em>${u.role === 'admin' ? '管理员' : '普通用户'} · ID ${esc(u.id)}</em></span>
-      <button class="head-btn" data-reset="${esc(u.id)}">重置密码</button>
+    <div class="user-row">
+      <span class="user-ico">${u.role === 'admin' ? '👑' : '👤'}</span>
+      <span class="user-text">
+        <strong>${esc(u.username)}</strong>
+        <em>${u.role === 'admin' ? '管理员（本页面）' : '普通用户'} · ID ${esc(u.id)}</em>
+      </span>
+      ${u.role === 'admin' ? '' : `<button class="btn ghost" type="button" data-reset="${esc(u.id)}">重置密码</button>`}
     </div>`).join('');
+
   $$('[data-reset]', box).forEach((b) => b.addEventListener('click', async () => {
     const id = b.getAttribute('data-reset');
     const pwd = prompt('请输入新密码（至少 4 位）');
@@ -59,38 +84,22 @@ function renderUsers() {
     try {
       await api(`/api/admin/users/${id}/reset-password`, { method: 'POST', body: JSON.stringify({ password: pwd }) });
       toast('密码已重置');
-      load();
+      await load();
     } catch (e) { toast(e.message); }
   }));
-}
-
-function renderDevices() {
-  const box = $('#deviceList');
-  if (!DEVICES.length) { box.innerHTML = '<div class="empty-text">还没有设备</div>'; return; }
-  box.innerHTML = DEVICES.map((d) => `
-    <div class="me-row">
-      <span class="me-ico">${d.kind === 'ev' ? '🛵' : '📡'}</span>
-      <span class="me-text"><strong>${esc(d.name)}</strong><em>${d.kind === 'ev' ? '电动车' : 'MQTT'} · 归属 ${esc(d.ownerName || '-')} · ${d.online ? '在线' : '离线'}</em></span>
-    </div>`).join('');
-}
-
-function renderOwnerSelect() {
-  const sel = $('#deviceOwner');
-  const old = sel.value;
-  sel.innerHTML = USERS.map((u) => `<option value="${esc(u.id)}">${esc(u.username)}（${u.role === 'admin' ? '管理员' : '用户'}）</option>`).join('');
-  if (USERS.some((u) => u.id === old)) sel.value = old;
 }
 
 $('#btnAddUser').addEventListener('click', async () => {
   const username = $('#newUserName').value.trim();
   const password = $('#newUserPass').value;
-  const role = $('#newUserRole').value;
-  if (!username || password.length < 4) return toast('请填写账号，密码至少 4 位');
+  if (!username) return toast('请填写账号');
+  if (password.length < 4) return toast('密码至少 4 位');
   try {
-    await api('/api/admin/users', { method: 'POST', body: JSON.stringify({ username, password, role }) });
-    $('#newUserName').value = ''; $('#newUserPass').value = '';
+    await api('/api/admin/users', { method: 'POST', body: JSON.stringify({ username, password, role: 'user' }) });
+    $('#newUserName').value = '';
+    $('#newUserPass').value = '';
     toast('用户已添加');
-    load();
+    await load();
   } catch (e) { toast(e.message); }
 });
 
@@ -112,35 +121,50 @@ $('#btnAdminAccount').addEventListener('click', async () => {
     });
     ME = r.user;
     $('#adminUser').value = r.user.username;
-    $('#adminOld').value = ''; $('#adminNew').value = ''; $('#adminConfirm').value = '';
+    $('#adminOld').value = '';
+    $('#adminNew').value = '';
+    $('#adminConfirm').value = '';
     toast('管理员账号密码已修改');
   } catch (e) { toast(e.message); }
 });
 
-$('#btnAddDevice').addEventListener('click', async () => {
-  const ownerId = $('#deviceOwner').value;
-  const name = $('#deviceName').value.trim();
-  const evAccount = $('#evAccount').value.trim();
-  const evPassword = $('#evPassword').value;
-  const evMachineNo = $('#evMachineNo').value.trim();
-  if (!ownerId) return toast('请先添加用户');
-  if (!name || !evAccount || !evPassword) return toast('请填写设备名称、电动车账号和密码');
-  try {
-    await api('/api/devices', {
-      method: 'POST',
-      body: JSON.stringify({ ownerId, kind: 'ev', name, evAccount, evPassword, evMachineNo }),
-    });
-    $('#deviceName').value = ''; $('#evAccount').value = ''; $('#evPassword').value = ''; $('#evMachineNo').value = '';
-    toast('设备已添加');
-    load();
-  } catch (e) { toast(e.message); }
-});
-
-$('#btnBack').addEventListener('click', () => { location.href = '/'; });
 $('#btnLogout').addEventListener('click', async () => {
   try { await api('/api/auth/logout', { method: 'POST' }); } catch (_) {}
-  localStorage.removeItem('home_token');
-  location.href = '/';
+  clearAdminToken();
+  showLogin();
 });
 
-load().catch((e) => toast(e.message || '加载失败'));
+async function doLogin() {
+  const username = $('#loginUser').value.trim();
+  const password = $('#loginPwd').value;
+  $('#loginErr').textContent = '';
+  if (!username || !password) return $('#loginErr').textContent = '请填写管理员账号和密码';
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password, scope: 'admin' }),
+    });
+    const d = await res.json();
+    if (!res.ok || !d.ok) throw new Error(d.error || '登录失败');
+    TOKEN = d.token;
+    localStorage.setItem(TOKEN_KEY, TOKEN);
+    showApp();
+    await load();
+  } catch (e) {
+    $('#loginErr').textContent = e.message || '连接服务器失败';
+  }
+}
+
+$('#loginBtn').addEventListener('click', doLogin);
+$('#loginPwd').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
+
+if (TOKEN) {
+  load().catch((e) => {
+    clearAdminToken();
+    showLogin();
+    $('#loginErr').textContent = e.message || '加载失败';
+  });
+} else {
+  showLogin();
+}

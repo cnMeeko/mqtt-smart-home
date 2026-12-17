@@ -59,7 +59,7 @@ function sessionOf(req) {
   const sess = sessions.get(token);
   if (!sess) return null;
   const user = store.getUser(sess.userId);
-  return user ? { token, user } : null;
+  return user ? { token, user, scope: sess.scope || 'app' } : null;
 }
 
 app.use((req, res, next) => {
@@ -69,18 +69,25 @@ app.use((req, res, next) => {
   if (!sess) return res.status(401).json({ error: '未登录或登录已过期', needAuth: true });
   req.session = sess;
   req.user = sess.user;
+  const isAdminApi = req.path.startsWith('/api/admin');
+  const isAuthApi = req.path.startsWith('/api/auth');
+  if (isAdminApi && sess.scope !== 'admin') return bad(res, '需要后台管理登录', 403);
+  if (!isAdminApi && !isAuthApi && sess.scope === 'admin') return bad(res, '管理员账号仅可用于后台管理页面', 403);
   next();
 });
 
 app.post('/api/auth/login', (req, res) => {
   const body = req.body || {};
+  const scope = String(body.scope || 'app') === 'admin' ? 'admin' : 'app';
   const username = String(body.username || '').trim();
   const password = String(body.password || '');
   const user = store.getUserByName(username);
   if (!user || !verifyLoginPassword(password, user)) return bad(res, '账号或密码不正确', 401);
+  if (scope === 'admin' && user.role !== 'admin') return bad(res, '普通用户请在手机 App 或网页面板登录', 403);
+  if (scope === 'app' && user.role === 'admin') return bad(res, '管理员账号仅可登录后台管理页面', 403);
   const token = require('crypto').randomBytes(24).toString('hex');
-  sessions.set(token, { userId: user.id, createdAt: Date.now() });
-  res.json({ ok: true, token, user: publicUserSafe(user) });
+  sessions.set(token, { userId: user.id, scope, createdAt: Date.now() });
+  res.json({ ok: true, token, user: publicUserSafe(user), scope });
 });
 
 app.get('/api/auth', (req, res) => {
@@ -134,7 +141,7 @@ app.get('/api/admin/users', (req, res) => {
 app.post('/api/admin/users', (req, res) => {
   if (!requireAdmin(req, res)) return;
   try {
-    const user = store.addUser(req.body || {});
+    const user = store.addUser(Object.assign({}, req.body || {}, { role: 'user' }));
     res.json({ ok: true, user });
   } catch (e) {
     return bad(res, e.message, 400);
@@ -158,13 +165,6 @@ app.delete('/api/admin/users/:id', (req, res) => {
   evService.syncLinks();
   bus.emit('event', { type: 'devices' });
   res.json({ ok: true });
-});
-
-app.get('/api/admin/devices', (req, res) => {
-  if (!requireAdmin(req, res)) return;
-  const users = Object.fromEntries(store.listUsers().map((u) => [u.id, u.username]));
-  const devices = store.devices.map((d) => Object.assign(decorateDevice(d), { ownerName: users[d.ownerId] || '未知用户' }));
-  res.json({ ok: true, devices, users: store.listUsers() });
 });
 
 // ---------------- SSE ----------------
@@ -476,7 +476,7 @@ app.post('/api/devices/:id/move', (req, res) => {
   const list = store.moveDevice(req.params.id, dir);
   if (!list) return bad(res, '设备不存在', 404);
   bus.emit('event', { type: 'devices' });
-  res.json({ ok: true, devices: allDevices() });
+  res.json({ ok: true, devices: allDevices(req) });
 });
 
 app.post('/api/devices/:id/command', async (req, res) => {

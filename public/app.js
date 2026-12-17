@@ -87,8 +87,6 @@ function showLogin() {
 function showApp() {
   $('#login').hidden = true;
   $('#app').hidden = false;
-  const adminRow = $('#adminRow');
-  if (adminRow) adminRow.hidden = !(S.user && S.user.role === 'admin');
 }
 
 async function checkAuth() {
@@ -115,7 +113,7 @@ $('#loginBtn').addEventListener('click', async () => {
     const r = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password: pwd }),
+      body: JSON.stringify({ username, password: pwd, scope: 'app' }),
     });
     const d = await r.json();
     if (r.ok && d.ok) {

@@ -1,6 +1,6 @@
 {
-  "version": "1.5.3",
-  "url": "https://github.com/cnMeeko/mqtt-smart-home/releases/download/v1.5.3/PhoneCarControl-1.5.3.apk",
-  "notes": "多人账号隔离、管理员后台、手机控车客户端；签名与旧版保持一致，可覆盖安装升级。",
+  "version": "1.5.4",
+  "url": "https://github.com/cnMeeko/mqtt-smart-home/releases/download/v1.5.4/PhoneCarControl-1.5.4.apk",
+  "notes": "后台仅保留用户管理；管理员账号不登录 App；App 退出登录增加二次确认；地图定位标记改为定位图标。",
   "size": 0
 }
