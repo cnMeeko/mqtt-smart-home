@@ -98,7 +98,6 @@ sealed class Screen {
     data class Ev(val id: String) : Screen()
     data class History(val id: String) : Screen()
     data class DeviceForm(val id: String?) : Screen()
-    object AutoForm : Screen()
     object DeviceManage : Screen()
     object Logs : Screen()
     object ApiDoc : Screen()
@@ -219,7 +218,7 @@ fun AppRoot() {
             when (cur) {
                 null -> when (tab) {
                     0 -> ListScreen(state, onOpenEv = { stack.add(Screen.Ev(it)) }, onHistory = { stack.add(Screen.History(it)) })
-                    1 -> AutoScreen(state, onAdd = { stack.add(Screen.AutoForm) })
+                    1 -> AutoScreen(state)
                     else -> MeScreen(
                         state,
                         onDeviceManage = { stack.add(Screen.DeviceManage) },
@@ -242,7 +241,6 @@ fun AppRoot() {
                 is Screen.History -> HistoryScreen(state, cur.id) { stack.removeAt(stack.lastIndex) }
                 Screen.DeviceManage -> DeviceManageScreen(state, onBack = { stack.removeAt(stack.lastIndex) }, onAdd = { stack.add(Screen.DeviceForm(null)) }, onEdit = { stack.add(Screen.DeviceForm(it)) })
                 is Screen.DeviceForm -> DeviceFormScreen(state, cur.id) { stack.removeAt(stack.lastIndex) }
-                Screen.AutoForm -> AutoFormScreen(state) { stack.removeAt(stack.lastIndex) }
                 Screen.Logs -> LogsScreen(state) { stack.removeAt(stack.lastIndex) }
                 Screen.ApiDoc -> ApiDocScreen { stack.removeAt(stack.lastIndex) }
                 Screen.ChangePwd -> ChangePwdScreen(state) { stack.removeAt(stack.lastIndex) }

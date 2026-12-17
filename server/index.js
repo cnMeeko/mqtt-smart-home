@@ -10,6 +10,7 @@ const { MqttService } = require('./mqtt');
 const { EvService } = require('./ev');
 const { AutomationEngine, nextTimeRun, DAY_NAMES } = require('./automation');
 const { LogBook } = require('./log');
+const { BuiltinMqttBroker } = require('./broker-service');
 
 const pkg = require('../package.json');
 const APP_VERSION = process.env.APP_VERSION || pkg.version;
@@ -27,6 +28,8 @@ logBook.init();
 
 const mqttService = new MqttService(store, bus);
 const evService = new EvService(store, bus);
+const brokerService = new BuiltinMqttBroker(store, bus);
+brokerService.configure().catch((err) => console.error('[builtin-mqtt] startup failed', err && err.stack || err));
 // 自动化下发时按设备类型分流：MQTT 设备走 MQTT，电动车设备走电动车后台
 const commander = {
   command(device, cmd, source, note) {
@@ -181,15 +184,78 @@ app.put('/api/admin/users/:id', (req, res) => {
   }
 });
 
+app.get('/api/admin/mqtt-broker', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json({ ok: true, ...brokerService.snapshot() });
+});
+
+app.put('/api/admin/mqtt-broker', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const config = store.setMqttBrokerConfig(req.body || {});
+    brokerService.restart();
+    res.json({ ok: true, ...brokerService.snapshot(), config });
+  } catch (e) {
+    return bad(res, e.message, 400);
+  }
+});
+
+app.post('/api/admin/mqtt/rules', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const rule = store.addMqttRule(req.body || {});
+    res.json({ ok: true, rule });
+  } catch (e) {
+    return bad(res, e.message, 400);
+  }
+});
+
+app.put('/api/admin/mqtt/rules/:id', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const rule = store.updateMqttRule(req.params.id, req.body || {});
+    res.json({ ok: true, rule });
+  } catch (e) {
+    return bad(res, e.message, 400);
+  }
+});
+
+app.delete('/api/admin/mqtt/rules/:id', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const ok = store.deleteMqttRule(req.params.id);
+  res.json({ ok });
+});
+
+app.post('/api/admin/mqtt/clients/:clientId/block', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const rule = brokerService.blockClient(req.params.clientId);
+  res.json({ ok: true, rule });
+});
+
+app.post('/api/admin/mqtt/clients/:clientId/kick', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  brokerService.kickClient(req.params.clientId);
+  res.json({ ok: true });
+});
+
 function ownerName(ownerId) {
   const u = store.getUser(ownerId);
   return u ? u.username : '未知用户';
 }
 
+function parseAdminDeviceType(input) {
+  const t = String((input && (input.type || input.kind)) || '').toLowerCase();
+  if (t === 'ev' || t === '智能电动车' || t === 'electric-vehicle') return { kind: 'ev', protocol: '' };
+  if (t === 'mqtt-ws' || t === 'mqtt-websocket' || t === 'websocket' || t === 'ws' || t === 'mqtt-websocket'.toLowerCase()) return { kind: 'mqtt', protocol: 'ws' };
+  return { kind: 'mqtt', protocol: 'mqtt' };
+}
+
 function adminDevicePayload(dev) {
   const d = decorateDevice(dev);
   const broker = dev.kind === 'ev' ? null : store.brokerOfDevice(dev);
+  const externalType = dev.kind === 'ev' ? 'ev' : (broker && broker.protocol === 'ws' ? 'mqtt-ws' : 'mqtt-tcp');
   return Object.assign(d, {
+    type: externalType,
     ownerName: ownerName(dev.ownerId),
     brokerAdmin: broker ? {
       id: broker.id,
@@ -224,12 +290,13 @@ app.post('/api/admin/devices', (req, res) => {
   if (!store.getUser(ownerId)) return bad(res, '请选择归属用户', 400);
   const deviceInput = body.device || {};
   const brokerInput = body.broker || {};
-  const kind = deviceInput.kind === 'ev' ? 'ev' : 'mqtt';
+  const mapped = parseAdminDeviceType(deviceInput);
+  const kind = mapped.kind;
   if (!String(deviceInput.name || '').trim()) return bad(res, '设备名称不能为空');
   let broker = null;
   if (kind === 'mqtt') {
     if (!String(deviceInput.stateTopic || '').trim()) return bad(res, '状态主题不能为空');
-    broker = store.addBroker(Object.assign({}, brokerInput, { ownerId }));
+    broker = store.addBroker(Object.assign({}, brokerInput, { ownerId, protocol: mapped.protocol }));
     mqttService.reconfigureBroker(broker.id);
   }
   const dev = store.addDevice(Object.assign({}, deviceInput, {
@@ -255,16 +322,19 @@ app.put('/api/admin/devices/:id', (req, res) => {
   if (!store.getUser(ownerId)) return bad(res, '请选择归属用户', 400);
   const deviceInput = body.device || {};
   const brokerInput = body.broker || {};
-  const kind = deviceInput.kind === 'ev' ? 'ev' : 'mqtt';
+  const mapped = parseAdminDeviceType(deviceInput);
+  const kind = mapped.kind;
   let brokerId = prev.brokerId;
   if (kind === 'mqtt') {
     if (brokerId && store.getBroker(brokerId)) {
-      store.updateBroker(brokerId, Object.assign({}, brokerInput, { ownerId }));
+      store.updateBroker(brokerId, Object.assign({}, brokerInput, { ownerId, protocol: mapped.protocol }));
     } else {
-      const broker = store.addBroker(Object.assign({}, brokerInput, { ownerId }));
+      const broker = store.addBroker(Object.assign({}, brokerInput, { ownerId, protocol: mapped.protocol }));
       brokerId = broker.id;
     }
     mqttService.reconfigureBroker(brokerId);
+  } else {
+    brokerId = undefined;
   }
   const dev = store.updateDevice(req.params.id, Object.assign({}, deviceInput, { kind, ownerId, brokerId }));
   if (!dev) return bad(res, '设备不存在', 404);

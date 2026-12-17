@@ -30,7 +30,13 @@
   .check{display:flex;align-items:center;gap:8px;color:#4a5160;font-size:13px}
   .empty{color:var(--muted);font-size:13px;padding:22px 6px;text-align:center}
   .toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);background:rgba(32,36,43,.92);color:#fff;border-radius:12px;padding:10px 16px;font-size:13px;z-index:60;max-width:calc(100vw - 32px)}
-  @media(min-width:900px){.admin-main{grid-template-columns:1fr 1fr}.list{max-height:66dvh}}
+  .mqtt-page{position:fixed;inset:0;background:var(--bg);z-index:30;overflow:auto;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+  .mqtt-grid{display:grid;grid-template-columns:1fr;gap:16px}
+  .config-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.check-row{display:flex;flex-wrap:wrap;gap:12px;padding:4px 0}
+  .client-card,.rule-card{border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0;background:#fff}
+  .client-card strong,.rule-card strong{display:block;font-size:14px}.client-card em,.rule-card em{display:block;color:var(--muted);font-style:normal;font-size:12px;margin-top:3px;line-height:1.5}
+  .card-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.small-btn{height:32px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--blue);font-size:12.5px}
+  @media(min-width:900px){.admin-main{grid-template-columns:1fr 1fr}.list{max-height:66dvh}.mqtt-grid{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
@@ -54,6 +60,7 @@
       <p>PC 左右分栏，手机上下分栏；设备归属到具体用户，互不混淆。</p>
     </div>
     <div class="top-actions">
+      <button class="btn ghost" id="btnMqttBroker" type="button">MQTT 服务器</button>
       <button class="btn ghost" id="btnChangePwd" type="button">修改密码</button>
       <button class="btn danger" id="btnLogout" type="button">退出登录</button>
     </div>
@@ -78,6 +85,56 @@
   </div>
 </div>
 
+<div id="mqttPage" class="mqtt-page" hidden>
+  <div class="topbar">
+    <div>
+      <h1>内置 MQTT 服务器</h1>
+      <p>左侧配置 Broker 监听、协议与 QoS；右侧管理在线客户端和黑白名单规则。</p>
+    </div>
+    <button class="btn ghost" id="btnBackAdmin" type="button">返回管理</button>
+  </div>
+  <div class="mqtt-grid">
+    <section class="panel">
+      <div class="panel-head"><div><div class="panel-title">服务器配置</div><div class="panel-sub" id="mqttStatus">未加载</div></div></div>
+      <div class="list">
+        <div class="check-row"><label class="check"><input id="mqttEnabled" type="checkbox" /> 启用内置 Broker</label></div>
+        <div class="grid-2">
+          <div class="field"><label>TCP 端口</label><input id="mqttTcpPort" type="number" min="1024" max="65535" /></div>
+          <div class="field"><label>WS 端口</label><input id="mqttWsPort" type="number" min="1024" max="65535" /></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>WSS 端口（未配置证书时不监听）</label><input id="mqttWssPort" type="number" min="1024" max="65535" /></div>
+          <div class="field"><label>WebSocket 路径</label><input id="mqttWsPath" /></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>连接模式</label><select id="mqttMode"><option value="blacklist">黑名单（默认允许）</option><option value="whitelist">白名单（仅允许规则内）</option></select></div>
+          <div class="field"><label>匿名接入</label><select id="mqttAnonymous"><option value="1">允许</option><option value="0">禁止</option></select></div>
+        </div>
+        <div class="field"><label>协议版本</label><div class="check-row"><label class="check"><input id="proto311" type="checkbox" /> MQTT 3.1.1</label><label class="check"><input id="proto5" type="checkbox" /> MQTT 5.0</label></div></div>
+        <div class="field"><label>QoS 级别</label><div class="check-row"><label class="check"><input id="qos0" type="checkbox" /> QoS 0</label><label class="check"><input id="qos1" type="checkbox" /> QoS 1</label><label class="check"><input id="qos2" type="checkbox" /> QoS 2</label></div></div>
+        <div class="dialog-actions"><button class="btn primary" id="mqttSaveConfig" type="button">保存配置并重启 Broker</button></div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><div><div class="panel-title">客户端与规则</div><div class="panel-sub" id="mqttClientCount">0 个在线客户端</div></div><button class="btn primary" id="btnAddRule" type="button">添加规则</button></div>
+      <div class="list" id="mqttClients"></div>
+    </section>
+  </div>
+</div>
+
+<div id="ruleModal" class="modal" hidden>
+  <div class="dialog">
+    <h2 id="ruleModalTitle">添加 MQTT 规则</h2>
+    <div class="grid-2">
+      <div class="field"><label>匹配字段</label><select id="ruleMatchType"><option value="clientId">Client ID</option><option value="username">用户名</option><option value="ip">IP 地址</option></select></div>
+      <div class="field"><label>匹配值</label><input id="ruleValue" /></div>
+    </div>
+    <div class="field"><label>允许主题（逗号分隔，留空表示全部）</label><input id="ruleTopics" placeholder="sensor/+, cmd/+" /></div>
+    <div class="field"><label>备注</label><input id="ruleNote" /></div>
+    <div class="dialog-actions"><button class="btn" id="ruleCancel" type="button">取消</button><button class="btn primary" id="ruleSave" type="button">保存</button></div>
+  </div>
+</div>
+
 <div id="userModal" class="modal" hidden>
   <div class="dialog">
     <h2 id="userModalTitle">添加用户</h2>
@@ -92,7 +149,7 @@
     <h2 id="deviceModalTitle">添加设备</h2>
     <div class="grid-2">
       <div class="field"><label>归属用户</label><select id="deviceOwner"></select></div>
-      <div class="field"><label>设备类型</label><select id="deviceKind"><option value="mqtt">MQTT 设备</option><option value="ev">电动车</option></select></div>
+      <div class="field"><label>设备类型</label><select id="deviceKind"><option value="mqtt-tcp">MQTT-TCP</option><option value="mqtt-ws">MQTT-WebSocket</option><option value="ev">智能电动车</option></select></div>
     </div>
     <div class="field"><label>设备名称</label><input id="deviceName" placeholder="例如：客厅灯、电动车" /></div>
 
@@ -147,6 +204,7 @@
 </div>
 
 <div id="toast" class="toast" hidden></div>
-<script src="/app-admin.js?v=1.5.5"></script>
+<script src="/app-admin.js?v=1.5.6"></script>
 </body>
 </html>
+

@@ -1,6 +1,6 @@
 {
-  "version": "1.5.5",
-  "url": "https://github.com/cnMeeko/mqtt-smart-home/releases/download/v1.5.5/PhoneCarControl-1.5.5.apk",
-  "notes": "后台双栏管理用户和设备；OTA 多代理测速；安装包缓存后可直接安装；清理服务器敏感信息。",
+  "version": "1.5.6",
+  "url": "https://github.com/cnMeeko/mqtt-smart-home/releases/download/v1.5.6/PhoneCarControl-1.5.6.apk",
+  "notes": "自动化入口分离；后台新增轻量内置 MQTT Broker、客户端与黑白名单管理；设备类型调整为 MQTT-TCP、MQTT-WebSocket 和智能电动车。",
   "size": 0
 }

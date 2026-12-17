@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 FROM node:22-alpine AS deps
 WORKDIR /app
-COPY package.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
 
 FROM node:22-alpine
 ARG APP_VERSION=1.0.0
@@ -27,7 +27,7 @@ COPY public ./public
 RUN mkdir -p /data && chown -R app:app /app /data
 USER app
 
-EXPOSE 9988
+EXPOSE 9988 11883 18083 18084
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

@@ -67,6 +67,19 @@ function switchTab(tab) {
 }
 $$('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.getAttribute('data-tab'))));
 
+function confirmLogout() {
+  return new Promise((resolve) => {
+    const view = openSheet('退出登录', null, {
+      leftLabel: '取消',
+      rightLabel: '退出',
+      rightClass: 'danger',
+      onClose: () => resolve(false),
+      onRight: () => { view.close(); resolve(true); },
+    });
+    view.body.innerHTML = '<div class="form-card"><p style="line-height:1.7">确定要退出当前账号吗？退出后需要重新输入账号和密码。</p></div>';
+  });
+}
+
 $$('.me-row[data-go]').forEach((r) =>
   r.addEventListener('click', () => {
     const go = r.getAttribute('data-go');
@@ -75,11 +88,11 @@ $$('.me-row[data-go]').forEach((r) =>
     else if (go === 'logs') openLogs();
     else if (go === 'api') openApiDoc();
     else if (go === 'pwd') openChangePassword();
+    else if (go === 'logout') confirmLogout().then((ok) => { if (ok) logout(); });
     else if (go === 'admin') location.href = '/admin';
     else if (go === 'about') openAbout();
   })
 );
-$('#btnAddAuto').addEventListener('click', () => openAutomationForm(null));
 $('#btnGoDevice').addEventListener('click', () => openDeviceManage());
 const pillConn = $('#connPill');
 if (pillConn) pillConn.addEventListener('click', () => openDeviceManage());

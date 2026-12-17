@@ -5,6 +5,8 @@ services:
     restart: unless-stopped
     ports:
       - "9988:9988"
+      - "11883:11883"
+      - "18083:18083"
     environment:
       TZ: Asia/Shanghai
       DATA_DIR: /data

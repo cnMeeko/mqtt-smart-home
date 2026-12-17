@@ -49,15 +49,13 @@ import org.json.JSONObject
 /* ================= 自动化 ================= */
 
 @Composable
-fun AutoScreen(state: AppState, onAdd: () -> Unit) {
+fun AutoScreen(state: AppState) {
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
-        PageHeader("自动化", "${state.autos.size} 条规则", right = {
-            TextButton(onClick = onAdd) { Text("添加", color = C.blue) }
-        })
+        PageHeader("自动化", "${state.autos.size} 条规则")
         if (state.autos.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("还没有自动化，点右上角「添加」", color = C.muted, fontSize = 13.sp)
+                Text("自动化规则可在「我的 → 自动化管理」中添加和编辑", color = C.muted, fontSize = 13.sp)
             }
             return@Column
         }

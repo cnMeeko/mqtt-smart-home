@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <title>手机控车</title>
-<link rel="stylesheet" href="/style.css?v=1.4.1" />
+<link rel="stylesheet" href="/style.css?v=1.5.6" />
 <style>
   /* 三个页面统一：标题下方、卡片之间、卡片内部都收紧 */
   .topbar { padding-bottom: 8px; }
@@ -117,9 +117,8 @@
       <div class="empty" id="autoEmpty" hidden>
         <div class="empty-icon">⚡</div>
         <p class="empty-title">还没有自动化</p>
-        <p class="empty-text">可以按时间（每天 07:30）、倒计时，或「某设备打开后」触发另一个设备动作。</p>
+        <p class="empty-text">可在「我的 → 自动化管理」中添加和编辑自动化规则。</p>
       </div>
-      <button class="fab" id="btnAddAuto" type="button" aria-label="添加自动化">＋</button>
     </section>
 
     <!-- 我的 -->
@@ -147,6 +146,11 @@
           <button class="me-row" data-go="pwd">
             <span class="me-ico">🔑</span>
             <span class="me-text"><strong>修改账号密码</strong><em>验证旧密码后修改</em></span>
+            <span class="chev">›</span>
+          </button>
+          <button class="me-row" data-go="logout">
+            <span class="me-ico">🚪</span>
+            <span class="me-text"><strong>退出登录</strong><em>退出当前账号</em></span>
             <span class="chev">›</span>
           </button>
           <button class="me-row" data-go="api">
@@ -190,14 +194,15 @@
 <div id="stack" class="stack"></div>
 <div id="toast" class="toast" hidden></div>
 
-<script src="/app.js?v=1.4.1"></script>
-<script src="/app-view.js?v=1.4.1"></script>
-<script src="/app-sheet.js?v=1.4.1"></script>
-<script src="/app-manage.js?v=1.4.1"></script>
-<script src="/app-automation.js?v=1.4.1"></script>
-<script src="/app-ev.js?v=1.4.1"></script>
-<script src="/app-log.js?v=1.4.1"></script>
-<script src="/app-api.js?v=1.5.5"></script>
-<script src="/app-about.js?v=1.5.5"></script>
+<script src="/app.js?v=1.5.6"></script>
+<script src="/app-view.js?v=1.5.6"></script>
+<script src="/app-sheet.js?v=1.5.6"></script>
+<script src="/app-manage.js?v=1.5.6"></script>
+<script src="/app-automation.js?v=1.5.6"></script>
+<script src="/app-ev.js?v=1.5.6"></script>
+<script src="/app-log.js?v=1.5.6"></script>
+<script src="/app-api.js?v=1.5.6"></script>
+<script src="/app-about.js?v=1.5.6"></script>
 </body>
 </html>
+

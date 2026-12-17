@@ -102,6 +102,54 @@ function normalizeBroker(input, base) {
   return cfg;
 }
 
+function defaultMqttBrokerConfig() {
+  return {
+    enabled: true,
+    tcpPort: 11883,
+    wsPort: 18083,
+    wssPort: 18084,
+    wsPath: '/mqtt',
+    protocolVersions: ['3.1.1', '5.0'],
+    qosSupport: [0, 1, 2],
+    anonymous: true,
+    mode: 'blacklist',
+    maxMessageSize: 64 * 1024,
+  };
+}
+
+function normalizeMqttBrokerConfig(input) {
+  const base = defaultMqttBrokerConfig();
+  const cfg = Object.assign({}, base, input || {});
+  cfg.enabled = cfg.enabled !== false;
+  cfg.tcpPort = Math.min(65535, Math.max(1024, Number(cfg.tcpPort) || base.tcpPort));
+  cfg.wsPort = Math.min(65535, Math.max(1024, Number(cfg.wsPort) || base.wsPort));
+  cfg.wssPort = Math.min(65535, Math.max(1024, Number(cfg.wssPort) || base.wssPort));
+  cfg.wsPath = String(cfg.wsPath || '/mqtt').trim() || '/mqtt';
+  if (!cfg.wsPath.startsWith('/')) cfg.wsPath = '/' + cfg.wsPath;
+  cfg.protocolVersions = Array.isArray(cfg.protocolVersions) && cfg.protocolVersions.length
+    ? cfg.protocolVersions.map(String).filter((v) => ['3.1.1', '5.0'].includes(v))
+    : base.protocolVersions;
+  cfg.qosSupport = Array.isArray(cfg.qosSupport) && cfg.qosSupport.length
+    ? cfg.qosSupport.map(Number).filter((q) => [0, 1, 2].includes(q))
+    : base.qosSupport;
+  cfg.anonymous = cfg.anonymous !== false;
+  cfg.mode = cfg.mode === 'whitelist' ? 'whitelist' : 'blacklist';
+  cfg.maxMessageSize = Math.min(256 * 1024, Math.max(1024, Number(cfg.maxMessageSize) || base.maxMessageSize));
+  return cfg;
+}
+
+function normalizeMqttRule(input, base) {
+  const cfg = Object.assign({}, base || {}, input || {});
+  cfg.id = String(cfg.id || '').trim() || uid(8);
+  cfg.matchType = ['clientId', 'username', 'ip'].includes(cfg.matchType) ? cfg.matchType : 'clientId';
+  cfg.value = String(cfg.value || '').trim();
+  cfg.topics = String(cfg.topics || '').split(',').map((s) => s.trim()).filter(Boolean);
+  cfg.allowPublish = cfg.allowPublish !== false;
+  cfg.note = String(cfg.note || '').trim();
+  cfg.createdAt = Number(cfg.createdAt) || Date.now();
+  return cfg;
+}
+
 class Store {
   constructor() {
     this.state = null;
@@ -140,6 +188,8 @@ class Store {
       brokers,
       devices: Array.isArray(base.devices) ? base.devices : [],
       automations: Array.isArray(base.automations) ? base.automations : [],
+      mqttBroker: normalizeMqttBrokerConfig(base.mqttBroker),
+      mqttRules: Array.isArray(base.mqttRules) ? base.mqttRules.map((r) => normalizeMqttRule(r)) : [],
       createdAt: base.createdAt || Date.now(),
     };
     this.state.brokers.forEach((b) => { b.ownerId = b.ownerId || admin.id; });
@@ -319,6 +369,43 @@ class Store {
 
   ownsAutomation(id, userId, isAdmin) {
     return isAdmin || !!(this.getAutomation(id) && this.getAutomation(id).ownerId === userId);
+  }
+
+  getMqttBrokerConfig() {
+    return normalizeMqttBrokerConfig(this.state.mqttBroker);
+  }
+
+  setMqttBrokerConfig(input) {
+    this.state.mqttBroker = normalizeMqttBrokerConfig(input);
+    this.save();
+    return this.getMqttBrokerConfig();
+  }
+
+  getMqttRules() {
+    return this.state.mqttRules.map((r) => normalizeMqttRule(r));
+  }
+
+  addMqttRule(input) {
+    const rule = normalizeMqttRule(input);
+    this.state.mqttRules.push(rule);
+    this.save();
+    return normalizeMqttRule(rule);
+  }
+
+  updateMqttRule(id, patch) {
+    const idx = this.state.mqttRules.findIndex((r) => r.id === id);
+    if (idx < 0) throw new Error('规则不存在');
+    this.state.mqttRules[idx] = normalizeMqttRule(Object.assign({}, this.state.mqttRules[idx], patch || {}));
+    this.save();
+    return normalizeMqttRule(this.state.mqttRules[idx]);
+  }
+
+  deleteMqttRule(id) {
+    const before = this.state.mqttRules.length;
+    this.state.mqttRules = this.state.mqttRules.filter((r) => r.id !== id);
+    if (this.state.mqttRules.length === before) return false;
+    this.save();
+    return true;
   }
 
   saveNow() {

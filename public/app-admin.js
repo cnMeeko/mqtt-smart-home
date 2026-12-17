@@ -7,6 +7,8 @@ let DEVICES = [];
 let ME = null;
 let editingUserId = null;
 let editingDeviceId = null;
+let editingRuleId = null;
+let mqttSnapshot = { config: {}, rules: [], clients: [], status: {} };
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
@@ -90,9 +92,11 @@ function renderDevices() {
   $('#deviceCount').textContent = `${DEVICES.length} 台设备`;
   const box = $('#deviceList');
   if (!DEVICES.length) { box.innerHTML = '<div class="empty">还没有设备，点右上角添加。</div>'; return; }
+  const typeLabels = { 'mqtt-tcp': 'MQTT-TCP', 'mqtt-ws': 'MQTT-WebSocket', 'ev': '智能电动车' };
   box.innerHTML = DEVICES.map((d) => {
-    const kind = d.kind === 'ev' ? '电动车' : 'MQTT 设备';
-    const detail = d.kind === 'ev'
+    const type = d.type || (d.kind === 'ev' ? 'ev' : 'mqtt-tcp');
+    const kind = typeLabels[type] || typeLabels['mqtt-tcp'];
+    const detail = type === 'ev'
       ? (d.evMachineNo || d.evAccount || '电动车账号')
       : (d.brokerHost || d.stateTopic || '未设置主题');
     return `
@@ -118,7 +122,7 @@ function fillOwnerSelect(selectedId) {
 
 function syncDeviceKind() {
   const kind = $('#deviceKind').value;
-  $('#mqttFields').hidden = kind !== 'mqtt';
+  $('#mqttFields').hidden = !(kind === 'mqtt-tcp' || kind === 'mqtt-ws');
   $('#evFields').hidden = kind !== 'ev';
 }
 
@@ -165,7 +169,7 @@ function openDeviceAdd() {
   $('#deviceModalTitle').textContent = '添加设备';
   clearDeviceForm();
   fillOwnerSelect();
-  $('#deviceKind').value = 'mqtt';
+  $('#deviceKind').value = 'mqtt-tcp';
   syncDeviceKind();
   $('#deviceModal').hidden = false;
 }
@@ -176,7 +180,7 @@ function openDeviceEdit(d) {
   $('#deviceModalTitle').textContent = '编辑设备';
   clearDeviceForm();
   fillOwnerSelect(d.ownerId);
-  $('#deviceKind').value = d.kind === 'ev' ? 'ev' : 'mqtt';
+  $('#deviceKind').value = d.type || (d.kind === 'ev' ? 'ev' : 'mqtt-tcp');
   const b = d.brokerAdmin || {};
   $('#deviceName').value = d.name || '';
   $('#mqttHost').value = b.host || '';
@@ -230,12 +234,12 @@ $('#userSave').addEventListener('click', async () => {
 
 $('#deviceSave').addEventListener('click', async () => {
   const ownerId = $('#deviceOwner').value;
-  const kind = $('#deviceKind').value;
+  const type = $('#deviceKind').value;
   const name = $('#deviceName').value.trim();
   if (!ownerId) return toast('请选择归属用户');
   if (!name) return toast('请填写设备名称');
   const device = {
-    kind,
+    type,
     name,
     stateTopic: $('#stateTopic').value.trim(),
     cmdTopic: $('#cmdTopic').value.trim(),
@@ -246,7 +250,7 @@ $('#deviceSave').addEventListener('click', async () => {
     evMachineNo: $('#evMachineNo').value.trim(),
   };
   const broker = {
-    protocol: 'mqtt',
+    protocol: type === 'mqtt-ws' ? 'ws' : 'mqtt',
     name: name,
     host: $('#mqttHost').value.trim(),
     port: Number($('#mqttPort').value) || 1883,
@@ -260,9 +264,9 @@ $('#deviceSave').addEventListener('click', async () => {
     retain: false,
     autoDiscover: true,
   };
-  if (kind === 'mqtt' && !device.stateTopic) return toast('请填写状态主题');
-  if (kind === 'ev' && !device.evAccount) return toast('请填写电动车账号');
-  if (kind === 'ev' && !device.evPassword) return toast('请填写电动车密码');
+  if (type !== 'ev' && !device.stateTopic) return toast('请填写状态主题');
+  if (type === 'ev' && !device.evAccount) return toast('请填写电动车账号');
+  if (type === 'ev' && !device.evPassword) return toast('请填写电动车密码');
   const payload = { ownerId, device, broker };
   try {
     if (editingDeviceId) {
@@ -307,6 +311,148 @@ $('#btnLogout').addEventListener('click', async () => {
   try { await api('/api/auth/logout', { method: 'POST' }); } catch (_) {}
   clearAdminToken();
   showLogin();
+});
+
+async function loadMqttSnapshot() {
+  mqttSnapshot = await api('/api/admin/mqtt-broker');
+  renderMqttConfig();
+  renderMqttClients();
+}
+
+function renderMqttConfig() {
+  const cfg = mqttSnapshot.config || {};
+  const status = mqttSnapshot.status || {};
+  $('#mqttEnabled').checked = cfg.enabled !== false;
+  $('#mqttTcpPort').value = cfg.tcpPort || 11883;
+  $('#mqttWsPort').value = cfg.wsPort || 18083;
+  $('#mqttWssPort').value = cfg.wssPort || 18084;
+  $('#mqttWsPath').value = cfg.wsPath || '/mqtt';
+  $('#mqttMode').value = cfg.mode === 'whitelist' ? 'whitelist' : 'blacklist';
+  $('#mqttAnonymous').value = cfg.anonymous === false ? '0' : '1';
+  const versions = cfg.protocolVersions || [];
+  $('#proto311').checked = versions.includes('3.1.1');
+  $('#proto5').checked = versions.includes('5.0');
+  const qos = cfg.qosSupport || [];
+  $('#qos0').checked = qos.includes(0);
+  $('#qos1').checked = qos.includes(1);
+  $('#qos2').checked = qos.includes(2);
+  const statusText = [
+    `TCP ${status.tcp ? '已监听' : '未监听'}`,
+    `WS ${status.ws ? '已监听' : '未监听'}`,
+    `WSS 未配置 TLS 证书`,
+  ].join(' · ');
+  $('#mqttStatus').textContent = statusText;
+}
+
+function renderMqttClients() {
+  const clients = mqttSnapshot.clients || [];
+  const rules = mqttSnapshot.rules || [];
+  $('#mqttClientCount').textContent = `${clients.length} 个在线客户端 · ${rules.length} 条规则`;
+  const clientHtml = clients.map((c) => `
+    <div class="client-card">
+      <strong>${esc(c.id || '')}</strong>
+      <em>用户：${esc(c.username || '-')} · IP：${esc(c.ip || '-')} · 传输：${esc(c.transport || '-')}</em>
+      <em>订阅：${esc((c.subscriptions || []).join(', ') || '无')}</em>
+      <div class="card-actions">
+        <button class="small-btn" type="button" data-kick-client="${esc(c.id)}">断开连接</button>
+        <button class="small-btn" type="button" data-block-client="${esc(c.id)}">加入黑名单</button>
+      </div>
+    </div>`).join('');
+  const ruleLabel = { clientId: 'Client ID', username: '用户名', ip: 'IP 地址' };
+  const ruleHtml = rules.map((r) => `
+    <div class="rule-card">
+      <strong>${esc(ruleLabel[r.matchType] || r.matchType)}：${esc(r.value)}</strong>
+      <em>主题：${esc((r.topics || []).join(', ') || '全部')} · ${esc(r.note || '')}</em>
+      <div class="card-actions">
+        <button class="small-btn" type="button" data-edit-rule="${esc(r.id)}">编辑</button>
+        <button class="small-btn" type="button" data-delete-rule="${esc(r.id)}">删除</button>
+      </div>
+    </div>`).join('');
+  $('#mqttClients').innerHTML = `<div class="panel-title" style="padding:10px 6px 4px">在线客户端</div>${clientHtml || '<div class="empty">暂无客户端连接</div>'}
+    <div class="panel-title" style="padding:14px 6px 4px">黑白名单规则</div>${ruleHtml || '<div class="empty">暂无规则</div>'}`;
+
+  $$('[data-kick-client]', $('#mqttClients')).forEach((b) => b.addEventListener('click', async () => {
+    await api(`/api/admin/mqtt/clients/${encodeURIComponent(b.dataset.kickClient)}/kick`, { method: 'POST' });
+    toast('已断开连接');
+    await loadMqttSnapshot();
+  }));
+  $$('[data-block-client]', $('#mqttClients')).forEach((b) => b.addEventListener('click', async () => {
+    await api(`/api/admin/mqtt/clients/${encodeURIComponent(b.dataset.blockClient)}/block`, { method: 'POST' });
+    toast('已加入黑名单');
+    await loadMqttSnapshot();
+  }));
+  $$('[data-edit-rule]', $('#mqttClients')).forEach((b) => b.addEventListener('click', () => {
+    const rule = (mqttSnapshot.rules || []).find((r) => r.id === b.dataset.editRule);
+    if (rule) openRuleEdit(rule);
+  }));
+  $$('[data-delete-rule]', $('#mqttClients')).forEach((b) => b.addEventListener('click', async () => {
+    await api(`/api/admin/mqtt/rules/${b.dataset.deleteRule}`, { method: 'DELETE' });
+    toast('规则已删除');
+    await loadMqttSnapshot();
+  }));
+}
+
+function openRuleEdit(rule) {
+  editingRuleId = rule ? rule.id : null;
+  $('#ruleModalTitle').textContent = rule ? '编辑 MQTT 规则' : '添加 MQTT 规则';
+  $('#ruleMatchType').value = rule ? rule.matchType : 'clientId';
+  $('#ruleValue').value = rule ? rule.value : '';
+  $('#ruleTopics').value = rule ? (rule.topics || []).join(', ') : '';
+  $('#ruleNote').value = rule ? rule.note : '';
+  $('#ruleModal').hidden = false;
+}
+
+$('#btnMqttBroker').addEventListener('click', async () => {
+  $('#mqttPage').hidden = false;
+  try { await loadMqttSnapshot(); } catch (e) { toast(e.message); }
+});
+$('#btnBackAdmin').addEventListener('click', () => { $('#mqttPage').hidden = true; });
+$('#btnAddRule').addEventListener('click', () => openRuleEdit(null));
+$('#ruleCancel').addEventListener('click', closeModals);
+$('#ruleSave').addEventListener('click', async () => {
+  const body = {
+    matchType: $('#ruleMatchType').value,
+    value: $('#ruleValue').value.trim(),
+    topics: $('#ruleTopics').value.split(',').map((s) => s.trim()).filter(Boolean),
+    note: $('#ruleNote').value.trim(),
+    allowPublish: true,
+  };
+  if (!body.value) return toast('请填写匹配值');
+  try {
+    if (editingRuleId) {
+      await api(`/api/admin/mqtt/rules/${editingRuleId}`, { method: 'PUT', body: JSON.stringify(body) });
+    } else {
+      await api('/api/admin/mqtt/rules', { method: 'POST', body: JSON.stringify(body) });
+    }
+    toast('规则已保存');
+    closeModals();
+    await loadMqttSnapshot();
+  } catch (e) { toast(e.message); }
+});
+$('#mqttSaveConfig').addEventListener('click', async () => {
+  const config = {
+    enabled: $('#mqttEnabled').checked,
+    tcpPort: Number($('#mqttTcpPort').value) || 11883,
+    wsPort: Number($('#mqttWsPort').value) || 18083,
+    wssPort: Number($('#mqttWssPort').value) || 18084,
+    wsPath: $('#mqttWsPath').value.trim() || '/mqtt',
+    mode: $('#mqttMode').value,
+    anonymous: $('#mqttAnonymous').value === '1',
+    protocolVersions: [
+      $('#proto311').checked ? '3.1.1' : null,
+      $('#proto5').checked ? '5.0' : null,
+    ].filter(Boolean),
+    qosSupport: [
+      $('#qos0').checked ? 0 : null,
+      $('#qos1').checked ? 1 : null,
+      $('#qos2').checked ? 2 : null,
+    ].filter((q) => q !== null),
+  };
+  try {
+    mqttSnapshot = await api('/api/admin/mqtt-broker', { method: 'PUT', body: JSON.stringify(config) });
+    renderMqttConfig();
+    toast('MQTT 配置已保存');
+  } catch (e) { toast(e.message); }
 });
 
 async function doLogin() {
