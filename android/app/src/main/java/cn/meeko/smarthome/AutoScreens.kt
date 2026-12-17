@@ -86,23 +86,86 @@ fun AutoScreen(state: AppState) {
 }
 
 @Composable
-fun AutoFormScreen(state: AppState, onBack: () -> Unit) {
+fun AutoManageScreen(
+    state: AppState,
+    onBack: () -> Unit,
+    onAdd: () -> Unit,
+    onEdit: (String) -> Unit
+) {
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf("") }
-    var trigger by remember { mutableStateOf("time") }
-    var at by remember { mutableStateOf("07:30") }
-    var condDevice by remember { mutableStateOf("") }
-    var condState by remember { mutableStateOf("on") }
-    var delaySec by remember { mutableStateOf("0") }
-    var actDevice by remember { mutableStateOf("") }
-    var actCmd by remember { mutableStateOf("on") }
+
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("自动化管理", "${state.autos.size} 条规则", onBack = onBack, right = {
+            TextButton(onClick = onAdd) { Text("添加", color = C.blue) }
+        })
+        if (state.autos.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("还没有自动化，点右上角「添加」", color = C.muted, fontSize = 13.sp)
+            }
+            return@Column
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(state.autos, key = { it.id }) { a ->
+                Card(colors = CardDefaults.cardColors(containerColor = C.card), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(a.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = C.text, maxLines = 1)
+                                Text("${a.triggerText} → ${a.actionText}", color = C.muted, fontSize = 12.5.sp, maxLines = 1)
+                            }
+                            SmallBtn("编辑") { onEdit(a.id) }
+                            Spacer(Modifier.width(6.dp))
+                            SmallBtn("删除", danger = true) {
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { Api.request("DELETE", "/api/automations/${a.id}") }
+                                        state.refresh()
+                                        state.toast("已删除")
+                                    } catch (e: Exception) {
+                                        state.toast(e.message ?: "删除失败")
+                                    }
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(checked = a.enabled, onCheckedChange = {
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { Api.request("POST", "/api/automations/${a.id}/toggle") }
+                                        state.refresh()
+                                    } catch (e: Exception) {
+                                        state.toast(e.message ?: "操作失败")
+                                    }
+                                }
+                            })
+                            Text(if (a.enabled) "已启用" else "已停用", color = C.muted, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+fun AutoFormScreen(state: AppState, auto: Auto?, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(auto?.name ?: "") }
+    var trigger by remember { mutableStateOf(auto?.triggerType ?: "time") }
+    var at by remember { mutableStateOf(auto?.triggerAt ?: "07:30") }
+    var condDevice by remember { mutableStateOf(auto?.triggerDeviceId ?: "") }
+    var condState by remember { mutableStateOf(auto?.triggerState ?: "on") }
+    var delaySec by remember { mutableStateOf(auto?.triggerDelaySec?.toString() ?: "0") }
+    var actDevice by remember { mutableStateOf(auto?.actionDeviceId ?: "") }
+    var actCmd by remember { mutableStateOf(auto?.actionCommand ?: "on") }
     var busy by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf("") }
 
     val deviceName: (String) -> String = { id -> state.devices.find { it.id == id }?.name ?: "选择设备" }
 
     Column(Modifier.fillMaxSize()) {
-        PageHeader("添加自动化", "", onBack = onBack, right = {
+        PageHeader(if (auto == null) "添加自动化" else "编辑自动化", "", onBack = onBack, right = {
             TextButton(enabled = !busy && name.trim().isNotEmpty() && actDevice.isNotEmpty(), onClick = {
                 busy = true
                 scope.launch {
@@ -111,7 +174,9 @@ fun AutoFormScreen(state: AppState, onBack: () -> Unit) {
                             put("type", trigger)
                             if (trigger == "time") {
                                 put("at", at)
-                                put("days", org.json.JSONArray())
+                                val days = org.json.JSONArray()
+                                (auto?.triggerDays ?: emptyList()).forEach { days.put(it) }
+                                put("days", days)
                             } else {
                                 put("deviceId", condDevice)
                                 put("state", condState)
@@ -124,13 +189,15 @@ fun AutoFormScreen(state: AppState, onBack: () -> Unit) {
                         }
                         val body = JSONObject().apply {
                             put("name", name.trim())
-                            put("enabled", true)
+                            put("enabled", auto?.enabled ?: true)
                             put("trigger", trig)
                             put("action", act)
                         }.toString()
-                        withContext(Dispatchers.IO) { Api.request("POST", "/api/automations", body) }
+                        val method = if (auto == null) "POST" else "PUT"
+                        val path = if (auto == null) "/api/automations" else "/api/automations/${auto.id}"
+                        withContext(Dispatchers.IO) { Api.request(method, path, body) }
                         state.refresh()
-                        state.toast("已添加")
+                        state.toast(if (auto == null) "已添加" else "已保存")
                         busy = false
                         onBack()
                     } catch (e: Exception) {

@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,6 +100,8 @@ sealed class Screen {
     data class History(val id: String) : Screen()
     data class DeviceForm(val id: String?) : Screen()
     object DeviceManage : Screen()
+    object AutoManage : Screen()
+    data class AutoForm(val id: String?) : Screen()
     object Logs : Screen()
     object ApiDoc : Screen()
     object ChangePwd : Screen()
@@ -222,7 +225,7 @@ fun AppRoot() {
                     else -> MeScreen(
                         state,
                         onDeviceManage = { stack.add(Screen.DeviceManage) },
-                        onAutomations = { tab = 1 },
+                        onAutomations = { stack.add(Screen.AutoManage) },
                         onLogs = { stack.add(Screen.Logs) },
                         onApiDoc = { stack.add(Screen.ApiDoc) },
                         onChangePwd = { stack.add(Screen.ChangePwd) },
@@ -241,6 +244,13 @@ fun AppRoot() {
                 is Screen.History -> HistoryScreen(state, cur.id) { stack.removeAt(stack.lastIndex) }
                 Screen.DeviceManage -> DeviceManageScreen(state, onBack = { stack.removeAt(stack.lastIndex) }, onAdd = { stack.add(Screen.DeviceForm(null)) }, onEdit = { stack.add(Screen.DeviceForm(it)) })
                 is Screen.DeviceForm -> DeviceFormScreen(state, cur.id) { stack.removeAt(stack.lastIndex) }
+                Screen.AutoManage -> AutoManageScreen(
+                    state,
+                    onBack = { stack.removeAt(stack.lastIndex) },
+                    onAdd = { stack.add(Screen.AutoForm(null)) },
+                    onEdit = { stack.add(Screen.AutoForm(it)) }
+                )
+                is Screen.AutoForm -> AutoFormScreen(state, state.autos.find { it.id == cur.id }) { stack.removeAt(stack.lastIndex) }
                 Screen.Logs -> LogsScreen(state) { stack.removeAt(stack.lastIndex) }
                 Screen.ApiDoc -> ApiDocScreen { stack.removeAt(stack.lastIndex) }
                 Screen.ChangePwd -> ChangePwdScreen(state) { stack.removeAt(stack.lastIndex) }
@@ -267,21 +277,24 @@ fun AppRoot() {
 fun BottomBar(tab: Int, onTab: (Int) -> Unit) {
     Surface(color = Color.White, shadowElevation = 8.dp) {
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().height(56.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().navigationBarsPadding().height(42.dp)
         ) {
-            TabItem("列表", tab == 0) { onTab(0) }
-            TabItem("自动化", tab == 1) { onTab(1) }
-            TabItem("我的", tab == 2) { onTab(2) }
+            TabItem(Modifier.weight(1f), "列表", tab == 0) { onTab(0) }
+            TabItem(Modifier.weight(1f), "自动化", tab == 1) { onTab(1) }
+            TabItem(Modifier.weight(1f), "我的", tab == 2) { onTab(2) }
         }
     }
 }
 
 @Composable
-fun TabItem(label: String, active: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
-        Text(label, color = if (active) C.blue else C.muted, fontSize = 14.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+fun TabItem(modifier: Modifier, label: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier
+            .fillMaxHeight()
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (active) C.blue else C.muted, fontSize = 13.5.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
 
@@ -357,18 +370,18 @@ fun ListScreen(state: AppState, onOpenEv: (String) -> Unit, onHistory: (String) 
         Spacer(Modifier.height(2.dp))
         val onCount = state.devices.count { it.online }
         Text("MQTT 已连接 $onCount/${state.devices.size} · 长按设备名看记录/车辆", color = C.muted, fontSize = 12.5.sp)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         if (state.devices.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("还没有设备，去「我的」里添加", color = C.muted)
             }
             return
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(state.devices, key = { it.id }) { d ->
                 DeviceRow(d, state, scope, onOpenEv, onHistory)
             }
-            item { Spacer(Modifier.height(20.dp)) }
+            item { Spacer(Modifier.height(14.dp)) }
         }
     }
 }
@@ -376,8 +389,8 @@ fun ListScreen(state: AppState, onOpenEv: (String) -> Unit, onHistory: (String) 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DeviceRow(d: Device, state: AppState, scope: kotlinx.coroutines.CoroutineScope, onOpenEv: (String) -> Unit, onHistory: (String) -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = C.card), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Card(colors = CardDefaults.cardColors(containerColor = C.card), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(
                 Modifier.weight(1f).combinedClickable(
                     onClick = { if (d.kind == "ev") onOpenEv(d.id) else onHistory(d.id) },
@@ -387,7 +400,7 @@ fun DeviceRow(d: Device, state: AppState, scope: kotlinx.coroutines.CoroutineSco
                 Text(
                     d.name,
                     color = if (d.online) C.green else C.red,
-                    fontSize = 17.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -395,7 +408,7 @@ fun DeviceRow(d: Device, state: AppState, scope: kotlinx.coroutines.CoroutineSco
                 Text(
                     if (d.kind == "ev") "电动车 · ${d.evMachineNo}" else (d.stateTopic.ifEmpty { "未设置主题" }),
                     color = C.muted,
-                    fontSize = 11.5.sp,
+                    fontSize = 10.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -411,27 +424,27 @@ fun DeviceRow(d: Device, state: AppState, scope: kotlinx.coroutines.CoroutineSco
                     "off" -> C.red
                     else -> C.muted
                 },
-                fontSize = 12.5.sp,
+                fontSize = 11.5.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .background(when (d.state) { "on" -> Color(0x1410A05A); "off" -> Color(0x14E0453C); else -> C.grey })
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             OutlinedButton(
                 onClick = { scope.launch { state.command(d, "on") } },
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.height(36.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)
-            ) { Text("开", fontSize = 14.sp, color = C.text) }
-            Spacer(Modifier.width(6.dp))
+                modifier = Modifier.height(32.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
+            ) { Text("开", fontSize = 13.sp, color = C.text) }
+            Spacer(Modifier.width(4.dp))
             Button(
                 onClick = { scope.launch { state.command(d, "off") } },
                 colors = ButtonDefaults.buttonColors(containerColor = C.red),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.height(36.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)
-            ) { Text("关", fontSize = 14.sp) }
+                modifier = Modifier.height(32.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
+            ) { Text("关", fontSize = 13.sp) }
         }
     }
 }

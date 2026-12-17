@@ -138,6 +138,8 @@ private val API_ROWS = listOf(
     "自动化" to listOf(
         "GET /api/automations —— 列表",
         "POST /api/automations —— 新增 {name, trigger, action}",
+        "PUT /api/automations/:id —— 编辑自动化",
+        "DELETE /api/automations/:id —— 删除自动化",
         "POST /api/automations/:id/toggle —— 启停"
     ),
     "MQTT 服务器" to listOf(

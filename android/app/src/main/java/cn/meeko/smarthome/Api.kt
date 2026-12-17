@@ -54,6 +54,11 @@ data class Auto(
     val triggerText: String,
     val actionText: String,
     val triggerType: String,
+    val triggerAt: String,
+    val triggerDays: List<Int>,
+    val triggerDeviceId: String,
+    val triggerState: String,
+    val triggerDelaySec: Int,
     val actionDeviceId: String,
     val actionCommand: String,
 )
@@ -188,6 +193,7 @@ object Api {
     fun parseAuto(o: JSONObject): Auto {
         val tr = o.optJSONObject("trigger") ?: JSONObject()
         val ac = o.optJSONObject("action") ?: JSONObject()
+        val days = tr.optJSONArray("days") ?: org.json.JSONArray()
         return Auto(
             id = str(o, "id"),
             name = str(o, "name"),
@@ -195,6 +201,11 @@ object Api {
             triggerText = str(o, "triggerText"),
             actionText = str(o, "actionText"),
             triggerType = str(tr, "type", "time"),
+            triggerAt = str(tr, "at", "07:30"),
+            triggerDays = (0 until days.length()).map { days.optInt(it) },
+            triggerDeviceId = str(tr, "deviceId"),
+            triggerState = str(tr, "state", "on"),
+            triggerDelaySec = tr.optInt("delaySec", 0),
             actionDeviceId = str(ac, "deviceId"),
             actionCommand = str(ac, "command", "on"),
         )
