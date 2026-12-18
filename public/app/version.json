@@ -1,6 +1,6 @@
 {
-  "version": "1.5.7",
-  "url": "https://github.com/cnMeeko/mqtt-smart-home/releases/download/v1.5.7/PhoneCarControl-1.5.7.apk",
-  "notes": "优化底部导航点击区域和设备卡片尺寸；自动化管理页支持添加、编辑、删除和启停，自动化标签仅展示规则。",
+  "version": "1.5.8",
+  "url": "https://github.com/cnMeeko/mqtt-smart-home/releases/download/v1.5.8/PhoneCarControl-1.5.8.apk",
+  "notes": "登录账号密码可本地记住；会话失效后自动用已保存凭据恢复登录，OTA 安装包通过 GitHub Releases 分发。",
   "size": 0
 }

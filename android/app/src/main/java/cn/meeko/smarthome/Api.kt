@@ -298,6 +298,22 @@ object Prefs {
 
     fun username(): String = sp.getString("username", "") ?: ""
 
+    fun setPassword(v: String) {
+        sp.edit().putString("password", v).apply()
+    }
+
+    fun password(): String = sp.getString("password", "") ?: ""
+
+    fun clearPassword() {
+        sp.edit().remove("password").apply()
+    }
+
+    fun setRememberPassword(v: Boolean) {
+        sp.edit().putBoolean("remember_password", v).apply()
+    }
+
+    fun rememberPassword(): Boolean = sp.getBoolean("remember_password", true)
+
     fun pendingVersion(): String = sp.getString("pending_version", "") ?: ""
 
     fun setPendingVersion(v: String) {
@@ -311,6 +327,7 @@ object Prefs {
     fun clear() {
         Api.token = ""
         sp.edit().remove("token").apply()
+        if (!rememberPassword()) sp.edit().remove("password").apply()
     }
 
     fun encode(s: String): String = try {

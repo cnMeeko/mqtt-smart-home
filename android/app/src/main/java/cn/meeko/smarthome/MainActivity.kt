@@ -30,6 +30,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -125,7 +126,7 @@ class AppState(val ctx: Context) {
         msg = t
     }
 
-    suspend fun refresh() {
+    suspend fun refresh(allowRetry: Boolean = true) {
         try {
             val r = withContext(Dispatchers.IO) { Api.request("GET", "/api/bootstrap") }
             val dv = Api.parseDevices(r.optJSONArray("devices") ?: org.json.JSONArray())
@@ -142,7 +143,19 @@ class AppState(val ctx: Context) {
             authed = true
         } catch (e: ApiError) {
             if (e.code == 401) {
-                authed = false
+                val savedUser = Prefs.username()
+                val savedPwd = Prefs.password()
+                if (allowRetry && Api.base.isNotEmpty() && savedUser.isNotEmpty() && savedPwd.isNotEmpty()) {
+                    try {
+                        val r = withContext(Dispatchers.IO) { Api.login(savedUser, savedPwd) }
+                        Prefs.setToken(r.optString("token", ""))
+                        refresh(false)
+                    } catch (_: Exception) {
+                        authed = false
+                    }
+                } else {
+                    authed = false
+                }
             } else if (e.code == 0) {
                 toast(e.message ?: "网络异常")
             }
@@ -305,7 +318,8 @@ fun TabItem(modifier: Modifier, label: String, active: Boolean, onClick: () -> U
 fun LoginScreen(state: AppState, onOk: () -> Unit) {
     var base by remember { mutableStateOf(Api.base.ifEmpty { "http://127.0.0.1:9988" }) }
     var username by remember { mutableStateOf(Prefs.username()) }
-    var pwd by remember { mutableStateOf("") }
+    var pwd by remember { mutableStateOf(Prefs.password()) }
+    var remember by remember { mutableStateOf(Prefs.rememberPassword()) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -320,6 +334,10 @@ fun LoginScreen(state: AppState, onOk: () -> Unit) {
         OutlinedTextField(username, { username = it }, label = { Text("账号") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(pwd, { pwd = it }, label = { Text("密码") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = remember, onCheckedChange = { remember = it })
+            Text("记住密码", color = C.muted, fontSize = 13.sp)
+        }
         if (err.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text(err, color = C.red, fontSize = 12.5.sp)
@@ -344,6 +362,8 @@ fun LoginScreen(state: AppState, onOk: () -> Unit) {
                         Prefs.setBase(b)
                         Prefs.setToken(r.optString("token", ""))
                         Prefs.setUsername(username.trim())
+                        Prefs.setRememberPassword(remember)
+                        if (remember) Prefs.setPassword(pwd) else Prefs.clearPassword()
                         busy = false
                         onOk()
                     } catch (e: Exception) {

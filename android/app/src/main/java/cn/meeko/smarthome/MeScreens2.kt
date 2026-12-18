@@ -210,7 +210,9 @@ fun ChangePwdScreen(state: AppState, onBack: () -> Unit) {
                         try {
                             val r = withContext(Dispatchers.IO) { Api.changeAccount(old, new, account) }
                             val user = r.optJSONObject("user")
-                            if (user != null) Prefs.setUsername(user.optString("username", account.trim()))
+                            val savedUser = user?.optString("username", "")?.ifBlank { account.trim() } ?: account.trim()
+                            if (savedUser.isNotBlank()) Prefs.setUsername(savedUser)
+                            Prefs.setPassword(if (new.isNotBlank()) new.trim() else old)
                             state.toast("账号密码已修改")
                             busy = false
                             onBack()
